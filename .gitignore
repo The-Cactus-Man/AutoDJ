@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Build output (PyInstaller)
+build/
+dist/
+
+# Local music, renders and analysis
+testmusik/
+mix/
+check/
+cache/
+tools/golden/
+tools/out/
+*.log
+
+# Personal state
+state.json
+corrections.json
+
+# Editor
+*.code-workspace
+.vscode/
+
+# Working notes (Swedish, personal)
+PLAN.md

@@ -1,0 +1,83 @@
+# AutoDJ
+
+AutoDJ is a Windows app that mixes electronic dance music on its own, in real time. It reads the tracks you give it, works out each track's tempo, bars, phrases, bass and key, and then mixes from one track to the next the way a DJ would. Both tracks are beatmatched and phrase-aligned. The two basslines are swapped on a phrase boundary, so the bass never doubles up.
+
+It is made for continuous playback of a folder or playlist, with as little attention as you like. You can take over the EQ and faders at any time and hand them back.
+
+## Features
+
+- **Beat grid:** exact tempo and phase, fitted to the whole track. Downbeats and phrases (4 or 8 bars) are found from the music itself.
+- **Mix points:** where the steady beat starts, where the bass comes in and goes out, and where the track ends.
+- **Transitions:**
+  - The incoming track starts a whole intro ahead of the swap, up to 64 bars.
+  - The bass swap lands on a phrase boundary, with a three-band EQ for each deck.
+  - Tempo glides gradually to the new track's tempo after the swap.
+- **Keylock:** Rubber Band time-stretching keeps the pitch when the tempo changes. It can be turned off.
+- **Smart order:** optionally sorts the queue by tempo, key (Camelot wheel) and style.
+- **Corrections:** when the analysis gets something wrong, right-click the waveform or a queue row to fix it. You can set the downbeat, beat grid, phrase start, mix points or tempo family (for example 106 → 160 BPM). Corrections are kept in `corrections.json` and survive re-analysis.
+- **Mastering:** an optional multiband compressor and a limiter on the master output.
+
+## Requirements
+
+- Windows 10 or 11
+- Python 3.13
+- Optional: [ffmpeg](https://ffmpeg.org/) and `ffprobe` on `PATH`. WAV, FLAC, AIFF, Ogg and MP3 are read directly;
+  ffmpeg is needed for other formats (such as M4A/AAC) and for damaged MP3 files that the built-in decoder rejects.
+
+## Install
+
+```
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+```
+
+For the development tools (analysis plots):
+
+```
+.venv\Scripts\pip install -r requirements-dev.txt
+```
+
+## Run
+
+Double-click `AutoDJ.bat`, or drop tracks or folders onto it. From a terminal:
+
+```
+.venv\Scripts\python -m autodj.gui [tracks, folders or playlists]
+```
+
+Playlists (`.m3u`, `.m3u8`) and folders are expanded.
+
+### Keys
+
+| Key | Action |
+|---|---|
+| M | Mix now (at the next phrase) |
+| F | Extend: swap 16 bars later |
+| S | Skip the next track |
+| P | Automix on/off (when off, the current track plays to the end) |
+| C | Multiband compressor on/off |
+
+### Command line
+
+The mixer also runs without the GUI, live or rendered to a file:
+
+```
+.venv\Scripts\python -m autodj.director <tracks…> [--out mix.flac] [--minutes N] [--smart] [--keylock off|faster|finer]
+.venv\Scripts\python -m autodj.analyze <tracks…>      # analyse only, writes cache/
+```
+
+## How it works
+
+- `autodj/analyze.py`: decoding, beat grid (`beatgrid.py`), structure and mix points (`structure.py`), key and loudness (`tonality.py`).
+- `autodj/director.py`: the queue and transition planning.
+- `autodj/engine/`: the beat-locked mixer, EQ, time-stretching and master chain.
+- `autodj/live.py`: rendering ahead of time and the WASAPI output stream.
+- `autodj/gui/`: the PySide6 interface.
+
+Analysis results are cached in `cache/`, keyed by file content. A track is analysed again only when its analysis version or its corrections change.
+
+## License
+
+AutoDJ is free software under the [GNU General Public License v3.0](LICENSE).
+
+It uses [Rubber Band](https://breakfastquay.com/rubberband/) (GPL) through `pylibrb`, and the Barlow and IBM Plex Mono fonts (SIL Open Font License; see `autodj/gui/fonts/`).
