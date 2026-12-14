@@ -107,6 +107,13 @@ queue, settings and corrections in `%APPDATA%\AutoDJ`, and the analysis cache an
 
 Analysis results are cached in `cache/`, keyed by file content. A track is analysed again only when its analysis version or its corrections change.
 
+## Privacy
+
+AutoDJ does not send any information to other networked systems. It reads the music
+files you give it and keeps its queue, settings, corrections, analysis cache and log
+file on your own computer (see above). The only network action is opening the project's
+web page in your browser, when you click the link in Help → About AutoDJ.
+
 ## License
 
 AutoDJ is free software under the [GNU General Public License](LICENSE), version 3 or later.
