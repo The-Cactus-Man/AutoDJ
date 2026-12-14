@@ -14,11 +14,17 @@ Component                 Licence                        Source
 ------------------------  -----------------------------  ------------------------------------------
 Qt 6.12 / PySide6 6.12    LGPL-3.0 (with GPL-3.0)        https://download.qt.io/official_releases/
                                                          https://code.qt.io/cgit/pyside/pyside-setup.git
-Rubber Band Library       GPL-2.0-or-later               https://breakfastquay.com/rubberband/
-  (through pylibrb 0.1.2)                                https://github.com/pawel-glomski/pylibrb
-FFmpeg, libavcodec 63.24  GPL-2.0-or-later: built with   https://ffmpeg.org/download.html
-  (through PyAV 19.1)     x264 and x265 (GPL); PyAV      https://github.com/PyAV-Org/pyav-ffmpeg
-                          itself BSD-3-Clause            https://github.com/PyAV-Org/PyAV
+Rubber Band Library 3.3   GPL-2.0-or-later               https://breakfastquay.com/rubberband/
+  (through pylibrb 0.1.2) pylibrb: GPL-2.0               https://github.com/pawel-glomski/pylibrb
+  with FFTW 3.3.10        GPL-2.0-or-later               https://www.fftw.org
+  and libsamplerate 0.2.2 BSD-2-Clause                   https://github.com/libsndfile/libsamplerate
+FFmpeg 9.1                GPL-2.0-or-later as built,     https://ffmpeg.org/download.html
+  (through PyAV 19.1)     with x264 and x265 (GPL),      https://github.com/PyAV-Org/pyav-ffmpeg
+                          fribidi (LGPL-2.1), dav1d,     (tag 9.1-2: the build scripts and the
+                          libvpx, opus, SVT-AV1, webp,   exact versions of every library)
+                          freetype, harfbuzz and others
+                          (BSD/MIT-style); PyAV itself   https://github.com/PyAV-Org/PyAV
+                          BSD-3-Clause
 libsndfile 1.2.2          LGPL-2.1-or-later              https://github.com/libsndfile/libsndfile
   (through soundfile)     soundfile: BSD-3-Clause        https://github.com/bastibe/python-soundfile
 libsoxr (through soxr)    LGPL-2.1-or-later              https://sourceforge.net/projects/soxr/
@@ -31,10 +37,12 @@ Python 3.13               PSF License                    https://www.python.org
 Barlow (fonts)            SIL Open Font License 1.1      https://github.com/jpt/barlow
 IBM Plex Mono (fonts)     SIL Open Font License 1.1      https://github.com/IBM/plex
 
-Rubber Band, FFmpeg, x264 and x265 are under the GNU GPL. Their complete
-source code for the versions included is available from the addresses above;
-on request, the AutoDJ project will also provide it (open an issue at
-https://github.com/The-Cactus-Man/AutoDJ).
+Rubber Band, FFTW, FFmpeg, x264 and x265 are under the GNU GPL. The source
+code of exactly the versions included is published with every AutoDJ release,
+as AutoDJ-<version>-gpl-sources.zip on
+https://github.com/The-Cactus-Man/AutoDJ/releases. For the other libraries,
+see the addresses above; on request, the AutoDJ project will also provide
+their source (open an issue on GitHub).
 
 Qt and the other LGPL libraries are linked dynamically: they are separate
 DLL files in the program folder, and can be replaced with other compatible

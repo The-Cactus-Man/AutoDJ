@@ -1,0 +1,101 @@
+# Every push and pull request: the checks from source (tools/ci_check.py).
+# A tag vX.Y.Z (and "Run workflow" by hand): also build the app, check the
+# built app, make the zip, the installer and the GPL source archive, and (for a
+# tag) put them in a draft release to look over and publish by hand.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write          # the draft release
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: python -m pip install -r requirements.txt
+      - name: Checks (synthetic tracks; no sound is played)
+        run: python tools/ci_check.py
+
+  release:
+    needs: check
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: python -m pip install -r requirements-dev.txt
+
+      - name: The tag matches the app's version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path autodj/__init__.py -Pattern '__version__ = "([^"]+)"').Matches[0].Groups[1].Value
+          if ("v$v" -ne "${{ github.ref_name }}") { throw "tag ${{ github.ref_name }} but __version__ is $v" }
+
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Build the app, the zip and the installer
+        run: python packaging/build.py --installer
+
+      - name: Check the built app
+        run: python tools/ci_check.py --frozen dist/AutoDJ/AutoDJ.exe
+
+      - name: GPL source archive
+        run: python packaging/gpl_sources.py
+
+      - name: Checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem dist -File -Filter "AutoDJ-*" | Sort-Object Name | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
+          } | Set-Content -Encoding utf8NoBOM dist/SHA256SUMS.txt
+          Get-Content dist/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoDJ-${{ github.ref_name }}
+          path: |
+            dist/AutoDJ-*
+            dist/SHA256SUMS.txt
+          retention-days: 14
+
+      - name: Draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = @"
+          **Download:** ``AutoDJ-*-setup.exe`` installs AutoDJ (no admin rights needed).
+          ``AutoDJ-*-win64.zip`` is the same app without installing: unpack it and run ``AutoDJ\AutoDJ.exe``.
+          Windows 10 or 11, 64-bit.
+
+          The app is not code-signed yet, so Windows SmartScreen may warn the first time:
+          choose *More info* -> *Run anyway*.
+
+          ``AutoDJ-*-gpl-sources.zip``: source code of the GPL software included in the app
+          (see THIRD_PARTY_NOTICES.txt). Checksums: ``SHA256SUMS.txt``.
+          "@
+          gh release create "${{ github.ref_name }}" --draft --title "AutoDJ ${{ github.ref_name }}" `
+            --notes $notes (Get-ChildItem dist -File -Filter "AutoDJ-*").FullName dist/SHA256SUMS.txt

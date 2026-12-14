@@ -83,7 +83,17 @@ The mixer also runs without the GUI, live or rendered to a file:
 This runs PyInstaller (`packaging\autodj.spec`) and leaves the app in `dist\AutoDJ\` (one
 folder, `AutoDJ.exe` plus `_internal\`), a zip of it (`dist\AutoDJ-<version>-win64.zip`: unpack
 and run) and, with `--installer` and [Inno Setup 6](https://jrsoftware.org/isinfo.php)
-installed, `dist\AutoDJ-<version>-setup.exe` (`packaging\autodj.iss`). It keeps its
+installed, `dist\AutoDJ-<version>-setup.exe` (`packaging\autodj.iss`).
+
+`packaging\gpl_sources.py` collects the source code of the bundled GPL software (FFmpeg,
+x264, x265, Rubber Band, FFTW) into `dist\AutoDJ-<version>-gpl-sources.zip`.
+`tools\ci_check.py` checks decoding, analysis and an offline mix on synthetic tracks
+(`--frozen dist\AutoDJ\AutoDJ.exe` also checks the built app), and `tools\sandbox_check.py`
+tests the zip and the installer in Windows Sandbox.
+
+On GitHub, `.github\workflows\build.yml` runs the checks on every push. Pushing a tag
+`vX.Y.Z` (matching `__version__` in `autodj\__init__.py`) builds everything and creates a
+draft release with the installer, the zip, the GPL sources and checksums. It keeps its
 queue, settings and corrections in `%APPDATA%\AutoDJ`, and the analysis cache and log file
 (`autodj.log`) in `%LOCALAPPDATA%\AutoDJ`. Help → Open log folder opens the latter.
 
