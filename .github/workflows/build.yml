@@ -67,9 +67,11 @@ jobs:
       - name: Checksums
         shell: pwsh
         run: |
-          Get-ChildItem dist -File -Filter "AutoDJ-*" | Sort-Object Name | ForEach-Object {
+          # LF line endings, so that "sha256sum -c" works everywhere
+          $lines = Get-ChildItem dist -File -Filter "AutoDJ-*" | Sort-Object Name | ForEach-Object {
             "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
-          } | Set-Content -Encoding utf8NoBOM dist/SHA256SUMS.txt
+          }
+          [IO.File]::WriteAllText("$PWD/dist/SHA256SUMS.txt", ($lines -join "`n") + "`n")
           Get-Content dist/SHA256SUMS.txt
 
       - uses: actions/upload-artifact@v7
