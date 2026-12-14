@@ -77,10 +77,13 @@ The mixer also runs without the GUI, live or rendered to a file:
 
 ```
 .venv\Scripts\pip install -r requirements-dev.txt
-.venv\Scripts\pyinstaller packaging\autodj.spec --noconfirm
+.venv\Scripts\python packaging\build.py [--installer]
 ```
 
-The app ends up in `dist\AutoDJ\` (one folder, `AutoDJ.exe` plus `_internal\`). It keeps its
+This runs PyInstaller (`packaging\autodj.spec`) and leaves the app in `dist\AutoDJ\` (one
+folder, `AutoDJ.exe` plus `_internal\`), a zip of it (`dist\AutoDJ-<version>-win64.zip`: unpack
+and run) and, with `--installer` and [Inno Setup 6](https://jrsoftware.org/isinfo.php)
+installed, `dist\AutoDJ-<version>-setup.exe` (`packaging\autodj.iss`). It keeps its
 queue, settings and corrections in `%APPDATA%\AutoDJ`, and the analysis cache and log file
 (`autodj.log`) in `%LOCALAPPDATA%\AutoDJ`. Help → Open log folder opens the latter.
 
