@@ -380,6 +380,28 @@ class Director:
         self.done = False
         return True
 
+    def mark_played(self, i: int) -> bool:
+        """Move upcoming track i into the history, just before the playing track,
+        so it is not played (the opposite of requeue)."""
+        if not (self.next_idx <= i < len(self.paths)) or self.plan_busy or not self._touch(i):
+            return False
+        with self.lock:
+            self.gen += 1                       # waiting planning commands no longer apply
+            path, seq = self.paths.pop(i), self.seq.pop(i)
+            at = self.cur_idx if self.cur_idx >= 0 else self.next_idx
+            self.paths.insert(at, path)
+            self.seq.insert(at, seq)
+            if self.cur_idx >= 0:
+                self.cur_idx += 1
+            self.next_idx += 1
+            if self.loading is not None:        # the load is dropped and redone
+                self.loading = None
+            if self.next_track:
+                self.next_track = (self.next_track[0] + 1, self.next_track[1])
+            if self.plan:
+                self.plan = (self.plan[0] + 1, self.plan[1])
+        return True
+
     def remove(self, i: int) -> bool:
         if not (0 <= i < len(self.paths)) or not self._touch(i):
             return False
@@ -474,11 +496,12 @@ class Director:
                 pool.shutdown(wait=wait, cancel_futures=True)
 
     # ------------------------------------------------------------ corrections
-    def reanalyze(self, path):
-        """Re-analyse a track after a correction (in the analysis process)."""
+    def reanalyze(self, path, force: bool = False):
+        """Re-analyse a track after a correction (in the analysis process).
+        force: analyse again even if the cache is up to date (the Re-analyse menu)."""
         if self.repool is None:
             self.repool = ProcessPoolExecutor(max_workers=1)
-        f = self.repool.submit(analyze_file, path, png=False)
+        f = self.repool.submit(analyze_file, path, force=force, png=False)
         self.futures[path] = f
         self.reanalysis[path] = f
 

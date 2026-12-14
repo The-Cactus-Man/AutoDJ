@@ -20,7 +20,7 @@ import numpy as np
 
 from . import corrections, paths
 
-ANALYSIS_VERSION = 44
+ANALYSIS_VERSION = 46
 ANALYSIS_SR = 22050
 AUDIO_EXT = {".flac", ".mp3", ".ogg", ".wav", ".m4a", ".aiff", ".aif", ".opus"}
 DEFAULT_CACHE = paths.CACHE_DIR
@@ -121,6 +121,16 @@ def analyze_file(path: str, cache: Path = DEFAULT_CACHE, force: bool = False,
         map_source = "transient"
     else:
         map_source = phase_source
+    # A second look with the final (sharper) map, only for the hard house case:
+    # a click well before the beat with an offbeat partner (Anne Savage – Four
+    # Leaf Clover: the kick map was too smeared for the first look to see it).
+    tp2 = bgm.transient_phase(y, sr, grid, bm_beats, bm_dev, extended_only=True)
+    if tp2:
+        t_shift += tp2[0]
+        grid.offset += tp2[0]
+        wrap = int(np.floor(grid.offset / grid.period))
+        grid.offset -= wrap * grid.period
+        bm_beats = [b + wrap for b in bm_beats]
     if "beat_at" in corr:
         # A hand-set reference for the phase: a beat exactly here, including the
         # map's deviation at that point.
@@ -168,7 +178,8 @@ def analyze_file(path: str, cache: Path = DEFAULT_CACHE, force: bool = False,
     bars = stm.bars_from_beats(bf, d)
     bars["sync"] = stm.bar_sync(env, ofps, bf.times, bars["beat_index"])
     bar_seconds = 4 * grid.period
-    mk = stm.find_markers(bars, o, L, bar_seconds, duration)
+    mk = stm.find_markers(bars, o, L, bar_seconds, duration,
+                          no_fade=corr.get("fade_start") == "none")
     for name in ("mix_in", "bass_in", "bass_out", "mix_out"):
         if name in corr:
             t = corrections.parse_time(corr[name])

@@ -618,6 +618,7 @@ class TrackEditor(QWidget):
             self.audio = False
 
     def _load(self, a):
+        first = self.a is None
         self.a = a
         self.waiting = False
         sr = self.preview.sr
@@ -626,13 +627,17 @@ class TrackEditor(QWidget):
                         downbeat_beat=a["downbeat_beat"], analysis=a, path=self.path)
         self.L, self.o = int(a.get("phrase_bars", 4)), int(a.get("phrase_offset_bars", 0))
         self.marks = {n: (a["markers"].get(n) or {}).get("bar") for n in EDITABLE}
-        if self.focus_bar is None:
-            bo = self.marks.get("bass_out")
-            self.focus_bar = self.nearest_phrase(bo) if bo is not None else None
-            if bo is not None and bo < len(a["bars"]["start"]):
-                self.view.center_on = (a["bars"]["start"][bo], 48)
-                if self.view.isVisible():
-                    self.view.show_around(*self.view.center_on)
+        if first:
+            # first load: the whole track (the editor is mostly used for the beat
+            # grid; zoom in with the wheel where it needs work)
+            self.view.center_on = None
+            if self.view.isVisible():
+                self.view.fit()
+        elif self.focus_bar is None and len(a["bars"]["start"]):
+            # reloaded after a grid change: the view stays where it is (it counts
+            # in seconds), and Enter targets the phrase start where you work
+            kb = int(np.argmin(np.abs(np.asarray(a["bars"]["start"]) - self.last_t)))
+            self.focus_bar = self.nearest_phrase(kb)
         self._refresh()
 
     def wave_ready(self):
@@ -788,6 +793,7 @@ class TrackEditor(QWidget):
         a, tr = self.a, self.tr
         if a is None:
             return
+        self.last_t = t                 # where you work: Enter and a reload follow it
         bars = np.asarray(a["bars"]["start"], float)
         kb = int(np.argmin(np.abs(bars - t)))
         from .app import track_beat_of_time
@@ -804,6 +810,9 @@ class TrackEditor(QWidget):
             local[menu.addAction(f"{label} here   (bar {kb + 1})")] = ("mark", n, kb)
         menu.addSeparator()
         grid = {}
+        if (a.get("markers") or {}).get("fade_start"):
+            grid[menu.addAction("No fade-out — remove FADE")] = {"fade_start": "none"}
+            menu.addSeparator()
         grid[menu.addAction(f"Downbeat here   ({ft(t_beat)})")] = {"downbeat": ft(t_beat)}
         grid[menu.addAction(f"Beat here — shift the beat grid   ({ft(t)})")] = {
             "beat_at": ft(t), "beat_at_snap": True, "beat_shift": None}

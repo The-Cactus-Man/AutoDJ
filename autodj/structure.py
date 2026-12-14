@@ -22,6 +22,8 @@ NOVELTY_DB = 10.0      # weight of timbre novelty in the downbeat choice (dB equ
 START_KICK_DB = 40.0   # support for a kick right at the start being a downbeat
 PHRASE_KEEP = 0.85     # share of the changes required for 8-bar phrases
 PHRASE_MIN_EVENTS = 6  # at least this many changes on 4-bar boundaries
+QUIET_BAR_DB = 15.0    # a bar this far below the track's median level counts as silence
+FULL_BAR_DB = 6.0      # the first bar within this of the median is where the music is in
 BASS_IN_TOL = 2.0      # dB below the bass section's own level that counts as its entry
 BASS_KEEP = -9.0       # dB, hysteresis: the section continues while the bass stays above
 BASS_OUT_DROP = 5.0   # dB below the bass section's level (75th percentile): the bass has gone (kick outro)
@@ -219,6 +221,18 @@ def downbeat_and_phrase(bf: BeatFeatures, force_downbeat: int | None = None,
         return x[max(0, d + 4 * i + lo):d + 4 * i + hi].max(initial=0)
     nov_n = nov / (nov.max() + 1e-9) * (R.max() if R.max() > 0 else 1.0)
     bar_w = np.array([at_bar(R, i) + 0.3 * at_bar(nov_n, i, 0, 1) for i in range(nbar)])
+    # Near-silent bars (the fade into silence at the end, gaps) start nothing:
+    # the change into silence is an exit, and must not set the phrase phase
+    if nbar:
+        p = 10 ** (np.asarray(bf.rms_db, float) / 10)
+        bar_db = 10 * np.log10(np.array([p[d + 4 * i:d + 4 * i + 4].mean() for i in range(nbar)]) + 1e-12)
+        med = np.median(bar_db)
+        bar_w[bar_db < med - QUIET_BAR_DB] = 0.0
+        # where the music reaches full level (from silence or a quiet intro)
+        # nearly always starts a phrase: as strong as the strongest change
+        full = np.nonzero(bar_db >= med - FULL_BAR_DB)[0]
+        if len(full) and bar_w.max() > 0:
+            bar_w[full[0]] += bar_w.max()
     # Phrase length and phase. First the best phase in a 4-bar grid. The phrase
     # becomes 8 bars only if there are enough changes and nearly all of them are
     # on the same half; otherwise 4 (safest, and tracks often change their mind).
@@ -321,7 +335,7 @@ def bar_sync(env: np.ndarray, fps: float, beat_times: np.ndarray, beat_index) ->
 
 
 def find_markers(bars: dict, phrase_offset: int, phrase_bars: int, bar_seconds: float,
-                 duration: float):
+                 duration: float, no_fade: bool = False):
     nb = len(bars["start"])
     bass = bars["bass_db"] - np.percentile(bars["bass_db"], 95)
     rms = bars["rms_db"] - np.percentile(bars["rms_db"], 95)
@@ -455,7 +469,8 @@ def find_markers(bars: dict, phrase_offset: int, phrase_bars: int, bar_seconds: 
     k = k + int(normal[-1]) if len(normal) else k
     mid_bars = np.sum((rms[k + 1:] < level - 2) & (rms[k + 1:] > level - 20))
     # mid_bars: a fade has bars at a middle level; an abrupt end does not
-    if nb - k >= 5 and rms[k] - rms[-1] >= 6 and rms[-1] < level - 6 and mid_bars >= 3:
+    # no_fade: a correction says the track has no fade-out
+    if not no_fade and nb - k >= 5 and rms[k] - rms[-1] >= 6 and rms[-1] < level - 6 and mid_bars >= 3:
         fade_start = k
         # the fade usually starts on a phrase start: move at most one bar back to it
         if not phrase_start[k] and k > 0 and phrase_start[k - 1]:

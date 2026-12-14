@@ -27,9 +27,15 @@ KILL = -60.0
 
 # Steps for B's mid/high before the swap, one per 8 bars, the last step 0 dB.
 B_STEPS_DB = [-9.0, -6.0, -3.0, 0.0]
-# Steps for A's mid/high after the swap: (B bars after the swap, level).
-A_STEPS = [(8, -3.0), (12, -8.0), (16, KILL)]
+# Steps for A's mid/high from the swap: (B bars after the swap, level). The first
+# step lands with the swap, so the two tracks do not get muddy at full level.
+A_STEPS = [(0, -3.0), (8, -6.0), (12, -10.0), (16, KILL)]
 STEP_BARS = 8
+# A needs this many bars after the swap to step out. If its bass runs (almost) to
+# the end of the file, the swap moves to an earlier phrase; if A still ends
+# before A_STEPS is through, the steps are squeezed to end with the file, so
+# A is never cut off while it is still loud.
+MIN_TAIL_BARS = 8
 MAX_STRETCH = 0.16          # larger tempo distance (after ×2/×½) → cut (16 %, by ear)
 # Overlap before the swap: all of B's intro, at most this many bars (long
 # intros, e.g. deep house, should be mixed in for a long time). At least min_overlap.
@@ -170,6 +176,8 @@ def plan_transition(mx: Mixer, out: str, inn: str, B: Track, now: float | None =
         # A's swap: the phrase start at or before its bass out (A's bass is still there)
         a_bar = prev_phrase_bar(A, _marker_bar(A, "bass_out", "mix_out", default=a_end_bar - 16)
                                 or 0) + extra_bars
+        if extra_bars == 0 and a_end_bar - a_bar < MIN_TAIL_BARS:
+            a_bar = max(0, prev_phrase_bar(A, a_end_bar - MIN_TAIL_BARS))
     a_bar = min(a_bar, a_end_bar)
     S = master_of_a_bar(a_bar)
     room = (S - lim) / mb_per_bbar           # B bars that fit before the swap
@@ -196,7 +204,19 @@ def plan_transition(mx: Mixer, out: str, inn: str, B: Track, now: float | None =
 
     b_start_m = m_of_b(b_start)
     dB.start_master = b_start_m
-    a_stop = m_of_b(b_bar + A_STEPS[-1][0])
+    # A's steps, squeezed if A's file ends before they are through
+    tail = A_STEPS[-1][0]
+    left = int((master_of_a_bar(a_end_bar) - S) / mb_per_bbar + 1e-6)   # B bars until A ends
+    if left < tail:
+        k = max(left, 1) / tail
+        a_steps, last = [], -1
+        for bars, level in A_STEPS:
+            b = max(round(bars * k), last + 1 if bars else 0)
+            a_steps.append((b, level))
+            last = b
+    else:
+        a_steps = A_STEPS
+    a_stop = m_of_b(b_bar + a_steps[-1][0])
     dA.stop_master = a_stop
     pid = next(_ids)
 
@@ -216,7 +236,7 @@ def plan_transition(mx: Mixer, out: str, inn: str, B: Track, now: float | None =
     mx.ramp(inn, "low", S, S + 1, KILL, 0.0, curve="amp")
     # A's steps out
     prev = 0.0
-    for bars, level in A_STEPS:
+    for bars, level in a_steps:
         at = m_of_b(b_bar + bars)
         for band in ("mid", "high"):
             mx.ramp(out, band, at - 1, at, prev, level)

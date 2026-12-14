@@ -91,6 +91,14 @@ if __name__ == "__main__":
                 check(not ed.dirty() and not ed.save_btn.isEnabled(), "nothing pending while re-analysing")
                 ed.waiting = False          # nothing was really saved: back to the analysis
                 ed.revert()
+                ed.view.show_around(20.0, 16)       # working at the start of the track
+                ed.last_t = 20.0
+                view = (ed.view.t0, ed.view.spp)
+                ed.focus_bar = None                 # as after a downbeat/beat/tempo change
+                ed._load(dict(ed.a))                # the re-analysis arrives
+                check((ed.view.t0, ed.view.spp) == view, "the view stays put after a reload")
+                fb = ed.a["bars"]["start"][ed.focus_bar]
+                check(abs(fb - 20.0) < 4 * ed.L * ed.a["bar_seconds"], f"Enter targets where you work ({fb:.1f} s)")
                 ed.view.fit()
                 ed.play_from(60.0)
                 st["t"] = time.time()

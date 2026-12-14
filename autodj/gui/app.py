@@ -20,12 +20,12 @@ import time
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QLineF, QObject, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QLineF, QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPolygonF, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFileDialog, QFrame,
                                QGridLayout, QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMenu,
                                QPlainTextEdit, QPushButton, QSizePolicy, QSplitter, QTableWidget,
-                               QTableWidgetItem, QVBoxLayout, QWidget)
+                               QTableWidgetItem, QToolTip, QVBoxLayout, QWidget)
 
 from .. import corrections, paths
 from ..director import AUDIO_EXT, Director
@@ -41,10 +41,73 @@ KILL_DB = -60.0
 MARKER_LABELS = {"mix_in": "IN", "bass_in": "BASS IN", "bass_out": "BASS OUT",
                  "mix_out": "OUT", "fade_start": "FADE"}
 MARK_FIELDS = {"mix_in": "Mix in", "bass_in": "Bass in", "bass_out": "Bass out", "mix_out": "Mix out"}
+MARKER_HELP = {
+    "mix_in": "IN (green) — mix in: where the track's steady tempo starts. Mixed in, "
+              "the track starts here at the earliest.",
+    "bass_in": "BASS IN (red) — where the bass comes in. As the incoming track, the bass "
+               "swap is on the phrase start at or after this.",
+    "bass_out": "BASS OUT (red, dashed) — where the bass leaves. As the outgoing track, the "
+                "bass swap is on the phrase start at or before this.",
+    "mix_out": "OUT (grey) — mix out: where the track effectively ends. A hard cut "
+               "happens on the phrase start at or before this.",
+    "fade_start": "FADE — where a fade-out starts. Not there? Right-click → No fade-out.",
+    "swap": "SWAP (yellow) — the planned bass swap: the outgoing bass goes out and the "
+            "incoming bass comes in here, on a phrase start in both tracks.",
+    "cut": "CUT (yellow) — the planned hard cut (the tempos are too far apart to mix).",
+}
+
+
+def marker_help(name, mk) -> str:
+    text = MARKER_HELP.get(name, name)
+    if isinstance(mk, dict) and mk.get("bar") is not None:
+        text += f"\nBar {mk['bar'] + 1}"
+        if mk.get("pending"):
+            text += " · saved, re-analysing …"
+        elif mk.get("manual"):
+            text += " · set by hand"
+    return text
+
+
+class MarkerTips:
+    """Mixin for the waveforms: hovering a marker line shows what it is. The
+    view fills self._marks with (x, name, marker) while painting."""
+
+    _marks: list = []
+
+    def event(self, ev):
+        if ev.type() == QEvent.ToolTip:
+            x = ev.pos().x()
+            near = min(self._marks, key=lambda m: abs(m[0] - x), default=None)
+            if near is not None and abs(near[0] - x) <= 6:
+                QToolTip.showText(ev.globalPos(), marker_help(near[1], near[2]), self)
+            else:
+                QToolTip.showText(ev.globalPos(), self.toolTip(), self)
+            return True
+        return super().event(ev)
+
+
+def draw_tags(p: QPainter, items, W, rows):
+    """Small labels by lines, without overlapping: items are (x, text, colour);
+    each goes in the first row (y) where it fits, to the right of its line (to
+    the left at the right edge)."""
+    fm = p.fontMetrics()
+    taken = [[] for _ in rows]
+    for x, text, col in sorted(items, key=lambda it: it[0]):
+        w = fm.horizontalAdvance(text) + 8
+        x0 = x + 2 if x + 2 + w <= W - 2 else x - 2 - w
+        row = next((i for i, occ in enumerate(taken)
+                    if all(x0 + w + 2 <= a or x0 >= b + 2 for a, b in occ)), 0)
+        taken[row].append((x0, x0 + w))
+        r = QRectF(x0, rows[row], w, 12)
+        p.setPen(Qt.NoPen)
+        p.setBrush(T.qc(col))
+        p.drawRoundedRect(r, 2.5, 2.5)
+        p.setPen(T.qc(T.WAVE_BG))
+        p.drawText(r, Qt.AlignCenter, text)
 CORR_LABELS = {"bpm": "tempo", "downbeat": "downbeat", "beat_at": "beat", "beat_at_snap": "beat (snapped)",
                "beat_shift": "beat shift", "phrase_bars": "phrase length",
                "phrase_offset_bars": "phrase start", "mix_in": "mix in", "bass_in": "bass in",
-               "bass_out": "bass out", "mix_out": "mix out"}
+               "bass_out": "bass out", "mix_out": "mix out", "fade_start": "no fade-out"}
 
 STATE_FILE = paths.STATE_FILE
 PLAYLIST_DIR = paths.PLAYLIST_DIR
@@ -147,7 +210,7 @@ def rounded_clip(p: QPainter, W, H, r=6.0):
     p.setClipPath(path)
 
 
-class ZoomView(QWidget):
+class ZoomView(MarkerTips, QWidget):
     """Waveform around what is heard, in master beats: both decks scroll at the
     same speed and their beat grids line up when they are in sync."""
 
@@ -240,6 +303,7 @@ class ZoomView(QWidget):
         m0, m1 = heard - ZOOM_BEATS / 2, heard + ZOOM_BEATS / 2
         bpp = ZOOM_BEATS / max(1, W)
         x_of = lambda mb: (mb - m0) / bpp
+        self._marks = []
         if tr is None:
             p.setFont(self.f_msg)
             p.setPen(T.qc(T.FAINT))
@@ -290,6 +354,7 @@ class ZoomView(QWidget):
                     p.drawLine(QLineF(x, 0, x, H))
                     self._tag(p, x, MARKER_LABELS.get(name, name) + ("*" if mk.get("manual") else ""),
                               col, y=H - 19)
+                    self._marks.append((x, name, mk))
             if heard < d.start_master and np.isfinite(d.start_master):
                 bars = (d.start_master - heard) / 4
                 msg = f"CUED  ·  STARTS IN {bars:.0f} BARS" if bars >= 1 else "CUED"
@@ -310,6 +375,7 @@ class ZoomView(QWidget):
                 p.drawLine(QLineF(x, 0, x, H))
                 p.setFont(self.f_tag)
                 self._tag(p, x, "SWAP" if plan.kind == "swap" else plan.kind.upper(), T.SIGNAL)
+                self._marks.append((x, "swap" if plan.kind == "swap" else "cut", None))
         # playhead with small triangles at the top and bottom
         p.setPen(Qt.NoPen)
         p.setBrush(T.qc(T.TEXT))
@@ -319,7 +385,7 @@ class ZoomView(QWidget):
         p.drawPolygon(QPolygonF([QPointF(cx - 5, H), QPointF(cx + 5, H), QPointF(cx, H - 6)]))
 
 
-class OverviewView(QWidget):
+class OverviewView(MarkerTips, QWidget):
     """The whole track: waveform, the played part dimmed, markers, playhead, the swap."""
 
     def __init__(self, shared: Shared, deck: str):
@@ -327,7 +393,10 @@ class OverviewView(QWidget):
         self.s, self.deck = shared, deck
         self.setFixedHeight(46)
         self._cache = (None, None)
-        self.setToolTip("Right-click to correct the markers (snapped to the nearest bar)")
+        self._marks = []
+        self.f_tag = T.font("label", 9, QFont.DemiBold)
+        self.setToolTip("Right-click to correct the markers (snapped to the nearest bar). "
+                        "Hover a line to see what it is.")
 
     def contextMenuEvent(self, ev):
         dj = self.s.dj
@@ -369,19 +438,32 @@ class OverviewView(QWidget):
         t_now = float(tr.beat_to_sample(d.track_beat_at(self.s.heard))) / tr.sr
         if d.start_master <= self.s.heard:
             p.fillRect(QRectF(0, 0, x_of_t(t_now), H), QColor(8, 7, 10, 140))
+        # lines at the very edges (mix in on bar 1) are drawn just inside, or the
+        # rounded corner and the playhead would hide them
+        edge = lambda x: min(max(x, 2.0), W - 2.0)  # noqa: E731
+        self._marks, tags = [], []
         for name, mk in (tr.analysis.get("markers") or {}).items():
             if mk:
-                p.setPen(QPen(T.qc(T.MARKERS.get(name, T.DIM)), 2.2))
-                x = x_of_t(mk["time"])
+                col = T.MARKERS.get(name, T.DIM)
+                x = edge(x_of_t(mk["time"]))
+                p.setPen(QPen(T.qc(col), 2.2, Qt.DashLine if name == "bass_out" else Qt.SolidLine))
                 p.drawLine(QLineF(x, 0, x, H))
+                tags.append((x, MARKER_LABELS.get(name, name) + ("*" if mk.get("manual") else ""), col))
+                self._marks.append((x, name, mk))
         plan = self.s.plan()
         if plan is not None and self.deck in (plan.out_deck, plan.in_deck):
             t = float(tr.beat_to_sample(d.track_beat_at(plan.swap_beat))) / tr.sr
+            x = edge(x_of_t(t))
             p.setPen(QPen(T.qc(T.SIGNAL), 3))
-            p.drawLine(QLineF(x_of_t(t), 0, x_of_t(t), H))
+            p.drawLine(QLineF(x, 0, x, H))
+            kind = "swap" if plan.kind == "swap" else "cut"
+            tags.append((x, kind.upper(), T.SIGNAL))
+            self._marks.append((x, kind, None))
         p.setPen(Qt.NoPen)
         p.setBrush(T.qc(T.TEXT))
         p.drawRect(QRectF(x_of_t(t_now) - 1, 0, 2, H))
+        p.setFont(self.f_tag)
+        draw_tags(p, tags, W, (2, 17, 32))
 
 
 class Fader(QWidget):
@@ -827,7 +909,7 @@ class QueuePanel(QFrame):
         self.table.verticalHeader().setDefaultSectionSize(30)
         self.table.setShowGrid(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)   # Ctrl/Shift-click
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setFocusPolicy(Qt.NoFocus)
         hh = self.table.horizontalHeader()
@@ -843,20 +925,61 @@ class QueuePanel(QFrame):
         self.f_title = T.font("ui", 13, QFont.Medium)
         self.f_label = T.font("label", 11, QFont.DemiBold)
         self._rows = None
+        self._seqs = []
 
     def selected(self) -> int | None:
-        r = self.table.selectionModel().selectedRows()
-        return r[0].row() if r else None
+        rows = self.selected_rows()
+        return rows[0] if rows else None
+
+    def selected_rows(self) -> list[int]:
+        return sorted(r.row() for r in self.table.selectionModel().selectedRows())
+
+    def select_seqs(self, seqs):
+        """Select the rows whose track has one of these seq numbers (rows move
+        when the queue changes; the seq number follows the track)."""
+        from PySide6.QtCore import QItemSelection, QItemSelectionModel
+        sm, model = self.table.selectionModel(), self.table.model()
+        sel = QItemSelection()
+        for row, q in enumerate(self._seqs):
+            if q in seqs:
+                sel.select(model.index(row, 0), model.index(row, model.columnCount() - 1))
+        sm.select(sel, QItemSelectionModel.ClearAndSelect)
 
     def fill(self, rows):
-        key = [(r["path"], r["role"], r["analysis"], r["seq"], tuple(r["warn"]), r["corrected"])
-               for r in rows]
+        """Update the table. Only changed rows are rewritten, and the column widths
+        are measured once at the end: rebuilding all rows with ResizeToContents
+        held the GIL for 0.5-0.7 s with 38 tracks, long enough to starve the audio
+        (tools/glitch_probe.py)."""
+        key = [(r["path"], r["role"], r["analysis"], r["seq"], tuple(r["warn"]), r["corrected"],
+                r["bpm"], r["key"], r["duration"]) for r in rows]
         if key == self._rows:
             return
+        old = self._rows or []
         self._rows = key
-        sel = self.selected()
+        keep = {self._seqs[r] for r in self.selected_rows() if r < len(self._seqs)}
+        self._seqs = [r["seq"] for r in rows]
+        t, hh = self.table, self.table.horizontalHeader()
+        t.setUpdatesEnabled(False)
+        modes = [hh.sectionResizeMode(c) for c in range(t.columnCount())]
+        for c, m in enumerate(modes):
+            if m == QHeaderView.ResizeToContents:
+                hh.setSectionResizeMode(c, QHeaderView.Fixed)
+        try:
+            self._fill_rows(rows, key, old)
+        finally:
+            for c, m in enumerate(modes):
+                hh.setSectionResizeMode(c, m)
+            t.setUpdatesEnabled(True)
+        if keep:
+            self.select_seqs(keep)
+        total = sum(r["duration"] or 0 for r in rows if r["role"] in ("", "next", "mixing in"))
+        self.summary.setText(f"{len(rows)} track{"" if len(rows) == 1 else "s"}  ·  {fmt_time(total)[:-2]} left")
+
+    def _fill_rows(self, rows, key, old):
         self.table.setRowCount(len(rows))
         for i, r in enumerate(rows):
+            if i < len(old) and old[i] == key[i]:
+                continue
             st = r["analysis"]
             if st == "done":
                 st = ("⚠ " if r["warn"] else "") + ("corrected" if r["corrected"] else "ok")
@@ -892,10 +1015,6 @@ class QueuePanel(QFrame):
                         tip.append("Listen, and correct by right-clicking the waveform once the track is loaded.")
                     it.setToolTip("\n".join(tip) or "Analysis done")
                 self.table.setItem(i, c, it)
-        if sel is not None and sel < len(rows):
-            self.table.selectRow(sel)
-        total = sum(r["duration"] or 0 for r in rows if r["role"] in ("", "next", "mixing in"))
-        self.summary.setText(f"{len(rows)} track{"" if len(rows) == 1 else "s"}  ·  {fmt_time(total)[:-2]} left")
 
 
 class LogPanel(QFrame):
@@ -1253,6 +1372,8 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         for field, label in MARK_FIELDS.items():
             acts[menu.addAction(f"{label} here   ({ft(t_bar)})")] = {field: ft(t_bar)}
+        if (a.get("markers") or {}).get("fade_start"):
+            acts[menu.addAction("No fade-out — remove FADE")] = {"fade_start": "none"}
         menu.addSeparator()
         self._tempo_menu(menu, float(a.get("bpm") or tr.bpm), acts)
         corr = {k: v for k, v in corrections.for_file(tr.path).items() if k != "note"}
@@ -1293,7 +1414,10 @@ class MainWindow(QMainWindow):
         i = q.table.indexAt(pos).row()
         if i < 0 or i >= len(dj.paths):
             return
-        q.table.selectRow(i)
+        if i not in q.selected_rows():
+            q.table.selectRow(i)
+        if len(q.selected_rows()) > 1:
+            return self._queue_menu_many(q.table.viewport().mapToGlobal(pos))
         path = dj.paths[i]
         role = dj.queue_info()[i]["role"]
         st, a = dj.analysis_state(path)
@@ -1311,6 +1435,7 @@ class MainWindow(QMainWindow):
         elif role in ("", "next", "mixing in"):
             if role == "":
                 cmds[menu.addAction("Play next")] = lambda: dj.move(i, dj.next_idx)
+            cmds[menu.addAction("Mark as played (skip it)")] = lambda: dj.mark_played(i)
             cmds[menu.addAction("Remove from queue")] = lambda: dj.remove(i)
         if a:
             menu.addSeparator()
@@ -1320,6 +1445,7 @@ class MainWindow(QMainWindow):
                 corr_acts[menu.addAction("Remove all corrections")] = \
                     {k: None for k in corr} | {"note": None}
         menu.addSeparator()
+        cmds[menu.addAction("Re-analyse")] = lambda: self.reanalyse([path])
         cmds[menu.addAction("Show in folder")] = lambda: self._show_in_folder(path)
         if not self.s.player and not self.starting and dj.cur_idx >= 0:
             menu.addSeparator()
@@ -1330,6 +1456,56 @@ class MainWindow(QMainWindow):
         elif chosen in cmds:
             if cmds[chosen]() is False:
                 self._refused()
+
+    def _queue_menu_many(self, gpos):
+        """Right-click menu for several selected queue rows."""
+        q, dj = self.queue, self.s.dj
+        info = dj.queue_info()
+        rows = [r for r in q.selected_rows() if r < len(info)]
+        seqs = [info[r]["seq"] for r in rows]
+        history = [s_ for r, s_ in zip(rows, seqs) if info[r]["role"] in ("played", "skipped", "error")]
+        upcoming = [s_ for r, s_ in zip(rows, seqs) if info[r]["role"] in ("", "next", "mixing in")]
+        menu = QMenu(self)
+        head = menu.addAction(f"{len(rows)} tracks selected")
+        head.setEnabled(False)
+        menu.addSeparator()
+        cmds = {}
+        if history:
+            cmds[menu.addAction(f"Mark {len(history)} as unplayed (back to the end of the queue)")] = \
+                lambda: self._for_seqs(history, dj.requeue)
+        if upcoming:
+            cmds[menu.addAction(f"Mark {len(upcoming)} as played (skip them)")] = \
+                lambda: self._for_seqs(upcoming, dj.mark_played)
+            cmds[menu.addAction(f"Remove {len(upcoming)} from the queue")] = \
+                lambda: self._for_seqs(upcoming, dj.remove)
+        paths = [info[r]["path"] for r in rows]
+        menu.addSeparator()
+        reanalyse = menu.addAction(f"Re-analyse {len(rows)} tracks")
+        chosen = self._exec_menu(menu, gpos)
+        if chosen is reanalyse:
+            self.reanalyse(paths)
+        elif chosen in cmds:
+            n, want = cmds[chosen]()
+            if n < want:
+                self.log(f"  {want - n} of the tracks could not be changed (playing or already mixing in)")
+
+    def reanalyse(self, paths):
+        """Analyse tracks again from scratch (the cache is ignored). The tracks
+        are updated as the results come in, like after a correction."""
+        dj = self.s.dj
+        for p in dict.fromkeys(paths):
+            dj.reanalyze(p, force=True)
+        n = len(set(paths))
+        self.log(f"Re-analysing {n} track{'' if n == 1 else 's'} …")
+
+    def _for_seqs(self, seqs, fn):
+        """Apply fn(index) to the tracks with these seq numbers, in queue order.
+        Returns (done, asked)."""
+        dj, n = self.s.dj, 0
+        for s_ in seqs:
+            if s_ in dj.seq and fn(dj.seq.index(s_)):
+                n += 1
+        return n, len(seqs)
 
     def open_editor(self, path):
         """One editor window per track; opening it again brings it forward."""
@@ -1365,7 +1541,36 @@ class MainWindow(QMainWindow):
                          and not (k in ("beat_shift", "phrase_offset_bars") and v is None
                                   and any(x is not None for x in fields.values())))
         self.log(f"✎ {Path(path).stem}: {what} — re-analysing …")
+        self._preview_markers(path, fields)
         dj.reanalyze(path)
+
+    def _preview_markers(self, path, fields):
+        """Show moved markers (and a removed fade) at once on the loaded tracks;
+        the re-analysis replaces them a few seconds later."""
+        names = [k for k in fields if k in MARK_FIELDS or k == "fade_start"]
+        dj = self.s.dj
+        if not names or dj is None:
+            return
+        tracks = [d.track for d in dj.mx.decks.values() if d.track is not None]
+        if dj.next_track:
+            tracks.append(dj.next_track[1])
+        for tr in tracks:
+            a = tr.analysis
+            if tr.path != path or not a:
+                continue
+            mk = dict(a.get("markers") or {})
+            starts = np.asarray(a["bars"]["start"], float)
+            L, o = int(a.get("phrase_bars", 4)), int(a.get("phrase_offset_bars", 0))
+            for k in names:
+                v = fields[k]
+                if k == "fade_start":
+                    if v == "none":
+                        mk["fade_start"] = None
+                elif v is not None:              # a removal waits for the analysis
+                    bar = int(np.argmin(np.abs(starts - corrections.parse_time(v))))
+                    mk[k] = {"bar": bar, "time": round(float(starts[bar]), 3),
+                             "phrase_start": (bar - o) % L == 0, "manual": True, "pending": True}
+            tr.analysis = {**a, "markers": mk}   # a new dict: the shared analysis is not changed
 
     def _append_log(self, msg):
         self.logview.appendPlainText(time.strftime("%H:%M:%S  ") + msg.strip("\r"))
@@ -1540,8 +1745,9 @@ class MainWindow(QMainWindow):
             self.log("  queue cleared")
 
     def remove_sel(self):
-        i, dj = self.queue.selected(), self.s.dj
-        if i is not None and not dj.remove(i):
+        dj, info = self.s.dj, self.s.dj.queue_info()
+        seqs = [info[r]["seq"] for r in self.queue.selected_rows() if r < len(info)]
+        if seqs and self._for_seqs(seqs, dj.remove)[0] < len(seqs):
             self._refused()
 
     def dragEnterEvent(self, ev):

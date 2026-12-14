@@ -358,13 +358,14 @@ def kick_anchor(att: np.ndarray, grid: BeatGrid, duration: float,
 
 def transient_phase(y: np.ndarray, sr: int, grid: BeatGrid, bm_beats, bm_dev,
                     early: float | None = None, late: float = 0.010, min_peak: float = 1.3,
-                    band=(500.0, 10000.0)):
+                    band=(500.0, 10000.0), extended_only: bool = False):
     """Fine-tune the phase against the transients (click, hi-hat, clap) the ear locks on to.
 
     The onset curve in 0.5–10 kHz (zero-phase, 1 ms resolution) is folded over
     the beats, using the beat map, and the peak is searched within ±search s of
     the current phase. Returns (shift in s, peak strength relative to the mean)
-    or None.
+    or None. extended_only: only the hard-house check below (a second look with
+    the final beat map), no ordinary fine-tuning.
     """
     from scipy.signal import butter, sosfiltfilt
     x = sosfiltfilt(butter(4, band, "band", fs=sr, output="sos"), y)
@@ -394,6 +395,34 @@ def transient_phase(y: np.ndarray, sr: int, grid: BeatGrid, bm_beats, bm_dev,
     idx = idx[(idx > H) & (idx < len(d) - H - 1)]
     fold = np.array([d[idx + j].sum() for j in range(-H, H + 1)])
     fold = np.convolve(fold, np.ones(3) / 3, mode="same")
+    # Hard house kicks (Acid Girl, Anne Savage – Four Leaf Clover): the bass
+    # builds up so slowly that its 50 % point comes ~90 ms after the click,
+    # about a 16th, just outside the window. Look a little further back, but
+    # take a peak there only if it clearly beats everything in the normal
+    # window AND has an offbeat partner half a beat later (the offbeat hi-hat):
+    # a plain 16th hi-hat gives evenly spaced peaks and no such pair.
+    ext = int(min(0.4 * P, 0.170) * fs)        # up to 0.4 beat back (Anne Savage: 0.36)
+    if ext > Le + 2:
+        full = fold[H - ext:H + Ll + 1]
+        j = int(np.argmax(full))
+        c = j - ext                               # samples relative to the current phase
+        if 2 <= j and c < -Le + 2:
+            v = full[j]
+            # the rest of the normal window, without the candidate's own flank
+            near = np.abs(np.arange(-Le + 3, Ll + 1) - c) <= int(0.015 * fs)
+            rest = fold[H - Le + 3:H + Ll + 1][~near]
+            inner = rest.max() if len(rest) else 0.0
+            o = H + c + int(round(P * fs / 2))
+            partner = fold[max(0, o - 8):o + 9].max() if 0 <= o < len(fold) else 0.0
+            strength = float(v / (fold.mean() + 1e-12))
+            # and it must be the strongest transient of the whole beat (Raze, Plastikman:
+            # the real beat was 14–22 ms late, just outside the window, and a weaker
+            # 16th before it would otherwise have won)
+            if (v >= 0.999 * fold.max() and v >= 1.4 * inner and partner >= 0.4 * v
+                    and strength >= max(min_peak, 1.8)):
+                return c / fs, strength
+    if extended_only:
+        return None
     win = fold[H - Le:H + Ll + 1]
     j = int(np.argmax(win))
     strength = float(win[j] / (fold.mean() + 1e-12))

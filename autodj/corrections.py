@@ -15,6 +15,8 @@ Key: the file name (without folder). Every field is optional:
   "phrase_offset_bars": bar of the first phrase
   "bass_in", "bass_out", "mix_in", "mix_out":
                      time as "m:ss.s" or seconds; snapped to the nearest bar
+  "fade_start":      "none" = the track has no fade-out (the analysis found
+                     one that is not there; mix out is then found without it)
   "beat_at_snap":    true = move beat_at to the nearest clear onset (±40 ms),
                      used when the point was set with a click in the app
   "note":            free text
