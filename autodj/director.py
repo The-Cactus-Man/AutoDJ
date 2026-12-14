@@ -27,7 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .analyze import analyze_file
+from .analyze import AUDIO_EXT, analyze_file
 from .decode import decode
 from .engine.core import Mixer, Track
 from .engine.dsp import MultibandCompressor
@@ -36,7 +36,6 @@ from .engine.transition import cancel_plan, plan_transition
 TARGET_LUFS = -14.0     # 1 dB below the old −13: headroom for the limiter (2026-12-14)
 BLOCK = 4096            # 85 ms at 48 kHz
 AHEAD_BLOCKS = 24       # live pre-rendering: about 2 s
-AUDIO_EXT = {".flac", ".mp3", ".ogg", ".wav", ".m4a", ".aac", ".aiff", ".aif", ".opus"}
 
 
 def expand(inputs) -> list[str]:
@@ -147,6 +146,7 @@ class Director:
             if self.next_idx >= len(self.paths) and self.next_track is None:
                 raise SystemExit("No playable tracks.")
         idx, tr = self.next_track
+        self._before_start = (self.cur_idx, self.cur_deck)
         self.next_track = None
         self.next_idx = idx + 1
         d = self.mx.decks["A"]
@@ -155,6 +155,21 @@ class Director:
         self.mx.clock.beat = 0.0
         self.cur_idx, self.cur_deck = idx, "A"
         self.log(f"▶ {tr.name}  ({tr.bpm:.2f} BPM)")
+
+    def undo_start(self):
+        """Playback could not start (e.g. no sound device): put the first track
+        back as the next one, still loaded, as if start_first had not run."""
+        d = self.mx.decks[self.cur_deck]
+        tr = d.track
+        if tr is None or getattr(self, "_before_start", None) is None:
+            return
+        idx = self.cur_idx
+        self.mx.clear_deck(self.cur_deck)
+        d.unload()
+        self.cur_idx, self.cur_deck = self._before_start
+        self._before_start = None
+        self.next_track = (idx, tr)
+        self.next_idx = idx
 
     def other(self, deck):
         return "B" if deck == "A" else "A"

@@ -19,15 +19,19 @@ It is made for continuous playback of a folder or playlist, with as little atten
 - **Corrections:** when the analysis gets something wrong, fix it in the editor, or right-click the waveform or a queue row. You can set the downbeat, beat grid, phrase start, mix points or tempo family (for example 106 → 160 BPM). Corrections are kept in `corrections.json` and survive re-analysis.
 - **Mastering:** an optional multiband compressor (firmest on the bass, so levels match across the swap) and a limiter on the master output.
 - **Waveform colours:** a few palettes under View → Waveform colours.
+- **Formats:** WAV, FLAC, AIFF, Ogg, MP3, M4A/AAC, Opus and WMA. Nothing else to install.
+- **Sound output:** any output under Audio → Output (WASAPI, shared mode).
 
 ## Requirements
 
 - Windows 10 or 11
-- Python 3.13
-- Optional: [ffmpeg](https://ffmpeg.org/) and `ffprobe` on `PATH`. WAV, FLAC, AIFF, Ogg and MP3 are read directly;
-  ffmpeg is needed for other formats (such as M4A/AAC) and for damaged MP3 files that the built-in decoder rejects.
+- Python 3.13 (to run from source)
 
-## Install
+WAV, FLAC, AIFF, Ogg and MP3 are read with libsndfile. Other formats (M4A/AAC, Opus, WMA)
+and damaged MP3 files that libsndfile rejects are decoded with FFmpeg's libraries through
+[PyAV](https://github.com/PyAV-Org/PyAV), which is installed with the other requirements.
+
+## Install from source
 
 ```
 python -m venv .venv
@@ -69,6 +73,17 @@ The mixer also runs without the GUI, live or rendered to a file:
 .venv\Scripts\python -m autodj.analyze <tracks…>      # analyse only, writes cache/
 ```
 
+## Build the Windows app
+
+```
+.venv\Scripts\pip install -r requirements-dev.txt
+.venv\Scripts\pyinstaller packaging\autodj.spec --noconfirm
+```
+
+The app ends up in `dist\AutoDJ\` (one folder, `AutoDJ.exe` plus `_internal\`). It keeps its
+queue, settings and corrections in `%APPDATA%\AutoDJ`, and the analysis cache and log file
+(`autodj.log`) in `%LOCALAPPDATA%\AutoDJ`. Help → Open log folder opens the latter.
+
 ## How it works
 
 - `autodj/analyze.py`: decoding, beat grid (`beatgrid.py`), structure and mix points (`structure.py`), key and loudness (`tonality.py`).
@@ -81,6 +96,6 @@ Analysis results are cached in `cache/`, keyed by file content. A track is analy
 
 ## License
 
-AutoDJ is free software under the [GNU General Public License v3.0](LICENSE).
+AutoDJ is free software under the [GNU General Public License](LICENSE), version 3 or later.
 
-It uses [Rubber Band](https://breakfastquay.com/rubberband/) (GPL) through `pylibrb`, and the Barlow and IBM Plex Mono fonts (SIL Open Font License; see `autodj/gui/fonts/`).
+It uses [Rubber Band](https://breakfastquay.com/rubberband/) (GPL) through `pylibrb`, FFmpeg through PyAV, Qt through PySide6, and the Barlow and IBM Plex Mono fonts (SIL Open Font License; see `autodj/gui/fonts/`). All bundled third-party software and its licenses are listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).

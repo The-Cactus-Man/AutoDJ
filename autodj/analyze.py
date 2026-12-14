@@ -22,10 +22,10 @@ from . import corrections, paths
 
 ANALYSIS_VERSION = 46
 ANALYSIS_SR = 22050
-AUDIO_EXT = {".flac", ".mp3", ".ogg", ".wav", ".m4a", ".aiff", ".aif", ".opus"}
+AUDIO_EXT = {".flac", ".mp3", ".ogg", ".oga", ".wav", ".m4a", ".mp4", ".aac", ".aiff", ".aif", ".opus", ".wma"}
 DEFAULT_CACHE = paths.CACHE_DIR
 
-# ffmpeg warnings that mean nothing to us
+# decoder warnings that mean nothing to us
 IGNORED_WARNINGS = ("Estimating duration from bitrate", "Guessed Channel Layout")
 
 

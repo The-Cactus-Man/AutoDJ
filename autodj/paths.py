@@ -34,3 +34,8 @@ CHECK_DIR = CACHE_ROOT / "check"
 STATE_FILE = DATA_DIR / "state.json"
 CORRECTIONS_FILE = DATA_DIR / "corrections.json"
 PLAYLIST_DIR = DATA_DIR / "playlists"
+LOG_FILE = CACHE_ROOT / "autodj.log"          # rotated: autodj.log.1, .2
+CRASH_FILE = CACHE_ROOT / "autodj-crash.log"  # hard crashes (faulthandler)
+# Read-only files that ship with the app (icons, licence notices): the bundle in
+# a frozen build, the project folder from source.
+RESOURCE_ROOT = Path(getattr(sys, "_MEIPASS", SOURCE_ROOT))

@@ -18,8 +18,50 @@ SMOOTH_S = 0.5          # smoothing of the playhead in the display
 AHEAD_BLOCKS = 24       # pre-rendering: about 2 s
 
 
+class AudioDeviceError(RuntimeError):
+    """The sound device could not be opened (the message is for the user)."""
+
+
+def _wasapi():
+    import sounddevice as sd
+    for i, h in enumerate(sd.query_hostapis()):
+        if "WASAPI" in h["name"]:
+            return i, h
+    return None, None
+
+
+def output_devices() -> list[str]:
+    """Names of the sound outputs (WASAPI on Windows), the default first."""
+    import sounddevice as sd
+    api, h = _wasapi()
+    devs = sd.query_devices()
+    idx = [i for i, d in enumerate(devs) if d["max_output_channels"] >= 2
+           and (api is None or d["hostapi"] == api)]
+    default = h["default_output_device"] if h else sd.default.device[1]
+    idx.sort(key=lambda i: i != default)
+    return [devs[i]["name"] for i in idx]
+
+
+def resolve_device(name: str | None):
+    """(device index, name) for a saved device name; the default if it is gone."""
+    import sounddevice as sd
+    api, h = _wasapi()
+    if name:
+        for i, d in enumerate(sd.query_devices()):
+            if d["name"] == name and d["max_output_channels"] >= 2 and (api is None or d["hostapi"] == api):
+                return i, name
+    i = h["default_output_device"] if h else sd.default.device[1]
+    if i is None or i < 0:
+        raise AudioDeviceError("No sound output was found. Connect speakers or headphones "
+                               "and try again.")
+    return i, sd.query_devices(i)["name"]
+
+
 class LivePlayer:
-    def __init__(self, dj, silent: bool = False, ahead: int = AHEAD_BLOCKS):
+    def __init__(self, dj, silent: bool = False, ahead: int = AHEAD_BLOCKS,
+                 device: str | None = None):
+        self.device = device          # output name (None: the system default)
+        self.device_name = None       # what was actually opened
         self.dj = dj
         self.mx = dj.mx
         self.sr = dj.sr
@@ -91,13 +133,29 @@ class LivePlayer:
         while self.q.qsize() < self.ahead and self.thread.is_alive():
             (tick or self.dj.tick)()
             time.sleep(0.05)
-        wasapi = [i for i, h in enumerate(sd.query_hostapis()) if "WASAPI" in h["name"]]
-        device = sd.query_hostapis(wasapi[0])["default_output_device"] if wasapi else None
-        self.stream = sd.OutputStream(samplerate=self.sr, blocksize=BLOCK, channels=2,
-                                      dtype="float32", device=device, latency="high",
-                                      callback=self._callback,
-                                      finished_callback=self.finished.set)
-        self.stream.start()
+        device, self.device_name = resolve_device(self.device)
+        api, _ = _wasapi()
+        if api is not None:
+            # WASAPI needs COM in the thread that opens the stream; the GUI starts
+            # playback from a worker thread (without this: "Unanticipated host
+            # error" unless something else happened to initialise COM)
+            import ctypes
+            ctypes.windll.ole32.CoInitializeEx(None, 0)     # COINIT_MULTITHREADED
+        # shared mode at our rate: let Windows convert if the device runs at another
+        extra = sd.WasapiSettings(auto_convert=True) if api is not None else None
+        try:
+            self.stream = sd.OutputStream(samplerate=self.sr, blocksize=BLOCK, channels=2,
+                                          dtype="float32", device=device, latency="high",
+                                          callback=self._callback, extra_settings=extra,
+                                          finished_callback=self.finished.set)
+            self.stream.start()
+        except sd.PortAudioError as e:
+            self.stop_ev.set()
+            self.stream = None
+            raise AudioDeviceError(
+                f"The sound output \u201c{self.device_name}\u201d could not be opened ({e}). "
+                "It may be in use by another program that has taken it over, or "
+                "disconnected. Choose another under Audio \u2192 Output.") from None
 
     def stop(self):
         self.stop_ev.set()

@@ -1,0 +1,41 @@
+AutoDJ - third-party software
+=============================
+
+AutoDJ is free software under the GNU General Public License, version 3 or
+later (see LICENSE). The program you downloaded also contains the software
+below, unmodified. Each keeps its own licence; the full texts are in the
+"licenses" folder next to this file (in the source tree: the packages' own
+licence files, and packaging/licenses/).
+
+AutoDJ's own source code: https://github.com/The-Cactus-Man/AutoDJ
+
+
+Component                 Licence                        Source
+------------------------  -----------------------------  ------------------------------------------
+Qt 6.12 / PySide6 6.12    LGPL-3.0 (with GPL-3.0)        https://download.qt.io/official_releases/
+                                                         https://code.qt.io/cgit/pyside/pyside-setup.git
+Rubber Band Library       GPL-2.0-or-later               https://breakfastquay.com/rubberband/
+  (through pylibrb 0.1.2)                                https://github.com/pawel-glomski/pylibrb
+FFmpeg, libavcodec 63.24  GPL-2.0-or-later: built with   https://ffmpeg.org/download.html
+  (through PyAV 19.1)     x264 and x265 (GPL); PyAV      https://github.com/PyAV-Org/pyav-ffmpeg
+                          itself BSD-3-Clause            https://github.com/PyAV-Org/PyAV
+libsndfile 1.2.2          LGPL-2.1-or-later              https://github.com/libsndfile/libsndfile
+  (through soundfile)     soundfile: BSD-3-Clause        https://github.com/bastibe/python-soundfile
+libsoxr (through soxr)    LGPL-2.1-or-later              https://sourceforge.net/projects/soxr/
+                                                         https://github.com/dofuuz/python-soxr
+PortAudio 19.7            MIT                            https://github.com/PortAudio/portaudio
+  (through sounddevice)   sounddevice: MIT               https://github.com/spatialaudio/python-sounddevice
+NumPy, SciPy, OpenBLAS    BSD-3-Clause and others        https://numpy.org  https://scipy.org
+pyloudnorm                MIT                            https://github.com/csteinmetz1/pyloudnorm
+Python 3.13               PSF License                    https://www.python.org
+Barlow (fonts)            SIL Open Font License 1.1      https://github.com/jpt/barlow
+IBM Plex Mono (fonts)     SIL Open Font License 1.1      https://github.com/IBM/plex
+
+Rubber Band, FFmpeg, x264 and x265 are under the GNU GPL. Their complete
+source code for the versions included is available from the addresses above;
+on request, the AutoDJ project will also provide it (open an issue at
+https://github.com/The-Cactus-Man/AutoDJ).
+
+Qt and the other LGPL libraries are linked dynamically: they are separate
+DLL files in the program folder, and can be replaced with other compatible
+versions.

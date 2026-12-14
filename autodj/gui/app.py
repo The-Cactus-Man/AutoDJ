@@ -27,9 +27,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFile
                                QPlainTextEdit, QPushButton, QSizePolicy, QSplitter, QTableWidget,
                                QTableWidgetItem, QToolTip, QVBoxLayout, QWidget)
 
-from .. import corrections, paths
+from .. import SOURCE_URL, __version__, applog, corrections, paths
 from ..director import AUDIO_EXT, Director
-from ..live import LivePlayer
+from ..live import AudioDeviceError, LivePlayer
 from . import theme as T
 from . import waveform as WF
 from .waveform import Wave, render, wave_job
@@ -918,6 +918,13 @@ class QueuePanel(QFrame):
         hh.setHighlightSections(False)
         hh.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         lay.addWidget(self.table)
+        vl = QVBoxLayout(self.table.viewport())
+        self.empty_hint = QLabel("Drag tracks, folders or playlists here\n"
+                                 "or use Add files / Add folder  (Ctrl+O / Ctrl+D)")
+        self.empty_hint.setObjectName("Dim")
+        self.empty_hint.setAlignment(Qt.AlignCenter)
+        self.empty_hint.setAttribute(Qt.WA_TransparentForMouseEvents)
+        vl.addWidget(self.empty_hint)
         hh.setSectionsClickable(True)
         hh.setToolTip("Click a column to sort the play order (unplayed tracks). "
                       "Click again to reverse. # = original order.")
@@ -954,6 +961,7 @@ class QueuePanel(QFrame):
                 r["bpm"], r["key"], r["duration"]) for r in rows]
         if key == self._rows:
             return
+        self.empty_hint.setVisible(not rows)
         old = self._rows or []
         self._rows = key
         keep = {self._seqs[r] for r in self.selected_rows() if r < len(self._seqs)}
@@ -1036,6 +1044,7 @@ class Bridge(QObject):
     log = Signal(str)
     started = Signal()
     failed = Signal(str)
+    error = Signal(str)          # unexpected error (traceback), from any thread
 
 
 class MainWindow(QMainWindow):
@@ -1050,6 +1059,9 @@ class MainWindow(QMainWindow):
         self.bridge.log.connect(self._append_log)
         self.bridge.started.connect(self._on_started)
         self.bridge.failed.connect(self._on_failed)
+        self.bridge.error.connect(self._show_error)
+        self._error_box = None
+        self.audio_device = None              # output name; None = the system default
         self.starting = False
         self._wave_jobs: dict = {}
         from concurrent.futures import ProcessPoolExecutor
@@ -1120,6 +1132,7 @@ class MainWindow(QMainWindow):
         self.center.mbc.setChecked(bool(st.get("mbc")))
         if st.get("palette"):
             self.set_palette(st["palette"])
+        self.audio_device = st.get("device") or None
         if st.get("geometry"):
             from PySide6.QtCore import QByteArray
             self.restoreGeometry(QByteArray.fromBase64(st["geometry"].encode()))
@@ -1218,6 +1231,14 @@ class MainWindow(QMainWindow):
             a.triggered.connect(lambda _=False, k=k: self.set_palette(k))
             grp.addAction(a)
             self.palette_actions[k] = a
+        m = mb.addMenu("Audio")
+        self.output_menu = m.addMenu("Output")
+        self.output_menu.aboutToShow.connect(self._fill_output_menu)
+        m = mb.addMenu("Help")
+        m.addAction("About AutoDJ").triggered.connect(self.show_about)
+        m.addAction("Third-party licences").triggered.connect(self.show_licences)
+        m.addSeparator()
+        m.addAction("Open log folder").triggered.connect(self.open_log_folder)
 
     def set_palette(self, name: str):
         if not WF.set_palette(name):
@@ -1334,6 +1355,7 @@ class MainWindow(QMainWindow):
                 "keylock": self.center.keylock.currentText(),
                 "mbc": dj.mx.mbc is not None,
                 "palette": WF.PALETTE,
+                "device": self.audio_device,
                 "layout": self.layout_mode,
                 "show_log": self.act_log.isChecked(),
                 "geometry": bytes(self.saveGeometry().toBase64()).decode()}
@@ -1574,6 +1596,87 @@ class MainWindow(QMainWindow):
 
     def _append_log(self, msg):
         self.logview.appendPlainText(time.strftime("%H:%M:%S  ") + msg.strip("\r"))
+        applog.info(msg)
+
+    # ------------------------------------------------------------ errors and help
+    def _show_error(self, text):
+        """An unexpected error: one dialog at a time (later ones only go to the log)."""
+        from PySide6.QtWidgets import QMessageBox
+        if self._error_box is not None and self._error_box.isVisible():
+            return
+        box = QMessageBox(QMessageBox.Warning, "AutoDJ", "Something went wrong.", parent=self)
+        box.setInformativeText("AutoDJ keeps running, but if things behave oddly, save the "
+                               "playlist and restart. The details are in the log file.")
+        box.setDetailedText(text)
+        copy = box.addButton("Copy details", QMessageBox.ActionRole)
+        folder = box.addButton("Open log folder", QMessageBox.ActionRole)
+        box.addButton(QMessageBox.Close)
+        for b in (copy, folder):           # these do not close the box
+            b.clicked.disconnect()
+        copy.clicked.connect(lambda: QApplication.clipboard().setText(applog.report_header() + text))
+        folder.clicked.connect(self.open_log_folder)
+        self._error_box = box
+        box.open()
+
+    def open_log_folder(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(paths.LOG_FILE.parent)))
+
+    def show_licences(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        f = paths.RESOURCE_ROOT / "THIRD_PARTY_NOTICES.txt"
+        if f.exists():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(f)))
+        else:
+            self.log(f"! {f.name} was not found")
+
+    def show_about(self):
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.about(self, "About AutoDJ", (
+            f"<p style='font-size:15px'><b>AutoDJ</b> {__version__}</p>"
+            "<p>An automatic DJ for electronic music: beat-matched bass swaps "
+            "on phrase boundaries.</p>"
+            "<p>Copyright \u00a9 2026 The Cactus Man.<br>"
+            "Free software under the GNU General Public License, version 3 or later. "
+            "It comes with no warranty.</p>"
+            f"<p>Source code: <a href='{SOURCE_URL}'>{SOURCE_URL}</a></p>"
+            "<p>Built on Qt (PySide6), Rubber Band, FFmpeg, libsndfile, soxr, "
+            "PortAudio, NumPy and SciPy. See Help \u2192 Third-party licences.</p>"))
+
+    # ------------------------------------------------------------ audio output
+    def _fill_output_menu(self):
+        from PySide6.QtGui import QActionGroup
+        from ..live import output_devices
+        m = self.output_menu
+        m.clear()
+        grp = QActionGroup(m)
+        try:
+            names = output_devices()
+        except Exception as e:  # noqa: BLE001
+            names = []
+            self.log(f"! could not list the sound outputs: {e}")
+        for name in [None] + names:
+            a = m.addAction("System default" if name is None else name)
+            a.setCheckable(True)
+            a.setChecked(name == self.audio_device)
+            a.triggered.connect(lambda _=False, n=name: self.set_output(n))
+            grp.addAction(a)
+        if self.audio_device and self.audio_device not in names:
+            a = m.addAction(f"{self.audio_device}  (not connected)")
+            a.setEnabled(False)
+
+    def set_output(self, name):
+        if name == self.audio_device:
+            return
+        self.audio_device = name
+        self.save_state()
+        where = name or "the system default"
+        if self.s.player:
+            self.log(f"Output: {where} — applies the next time playback starts")
+        else:
+            self.log(f"Output: {where}")
 
     def key(self, k):
         dj = self.s.dj
@@ -1620,11 +1723,15 @@ class MainWindow(QMainWindow):
         def run():
             try:
                 dj.start_first()
-                pl = LivePlayer(dj, silent=self.silent)
+                pl = LivePlayer(dj, silent=self.silent, device=self.audio_device)
                 pl.stop_when_done = False
                 pl.start()
                 self.s.player = pl
+                self.bridge.log.emit(f"Output: {pl.device_name}")
                 self.bridge.started.emit()
+            except AudioDeviceError as e:
+                dj.undo_start()
+                self.bridge.failed.emit("audio:" + str(e))
             except BaseException as e:  # noqa: BLE001 (SystemExit from start_first)
                 self.bridge.failed.emit(repr(e))
         threading.Thread(target=run, daemon=True).start()
@@ -1637,6 +1744,11 @@ class MainWindow(QMainWindow):
         self.starting = False
         self.center.set_playing("stopped")
         self.center.keylock.setEnabled(True)
+        if msg.startswith("audio:"):
+            msg = msg[6:]
+            if not self.silent:
+                from PySide6.QtWidgets import QMessageBox
+                QMessageBox.warning(self, "AutoDJ", msg)
         self.log(f"! could not start: {msg}")
 
     def stop(self):
@@ -1895,16 +2007,24 @@ def main(argv=None):
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("AutoDJ.App")
         except Exception:  # noqa: BLE001
             pass
+    applog.setup()
     app = QApplication(sys.argv[:1])
     app.setApplicationName("AutoDJ")
+    app.setApplicationVersion(__version__)
+    icon = paths.RESOURCE_ROOT / "autodj" / "gui" / "icons" / "autodj.ico"
+    if icon.exists():
+        from PySide6.QtGui import QIcon
+        app.setWindowIcon(QIcon(str(icon)))
     dark(app)
     w = MainWindow(args.inputs, silent=args.silent)
-    import traceback
 
     def report(t, v, tb):
-        msg = "".join(traceback.format_exception(t, v, tb))
-        print(msg, file=sys.stderr)
-        w.log("! unexpected error:\n" + msg)
+        msg = applog.exception_text(t, v, tb)
+        if sys.stderr is not None:          # no console in the frozen app
+            print(msg, file=sys.stderr)
+        w.log("! unexpected error:\n" + msg)      # the log panel and the log file
+        if not args.silent:
+            w.bridge.error.emit(msg)
     sys.excepthook = report
     threading.excepthook = lambda a: report(a.exc_type, a.exc_value, a.exc_traceback)
     w.show()
