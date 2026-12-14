@@ -6,16 +6,19 @@ It is made for continuous playback of a folder or playlist, with as little atten
 
 ## Features
 
-- **Beat grid:** exact tempo and phase, fitted to the whole track. Downbeats and phrases (4 or 8 bars) are found from the music itself.
+- **Beat grid:** exact tempo and phase, fitted to the whole track. Downbeats and phrases (4, 8 or 16 bars) are found from the music itself.
 - **Mix points:** where the steady beat starts, where the bass comes in and goes out, and where the track ends.
 - **Transitions:**
   - The incoming track starts a whole intro ahead of the swap, up to 64 bars.
-  - The bass swap lands on a phrase boundary, with a three-band EQ for each deck.
+  - The bass swap lands on a phrase boundary in both tracks (just before the outgoing bass ends,
+    just after the incoming bass starts), so the phrases run in step. Each deck has a three-band EQ.
   - Tempo glides gradually to the new track's tempo after the swap.
 - **Keylock:** Rubber Band time-stretching keeps the pitch when the tempo changes. It can be turned off.
 - **Smart order:** optionally sorts the queue by tempo, key (Camelot wheel) and style.
-- **Corrections:** when the analysis gets something wrong, right-click the waveform or a queue row to fix it. You can set the downbeat, beat grid, phrase start, mix points or tempo family (for example 106 → 160 BPM). Corrections are kept in `corrections.json` and survive re-analysis.
-- **Mastering:** an optional multiband compressor and a limiter on the master output.
+- **Track editor:** "Open in editor …" on a queue row or waveform shows the whole track with bars, phrases and markers, and how strongly each bar starts something new. Listen around a phrase start (with a click on each downbeat), pick the phrase length and start, and move the markers. Snaps to bars and beats.
+- **Corrections:** when the analysis gets something wrong, fix it in the editor, or right-click the waveform or a queue row. You can set the downbeat, beat grid, phrase start, mix points or tempo family (for example 106 → 160 BPM). Corrections are kept in `corrections.json` and survive re-analysis.
+- **Mastering:** an optional multiband compressor (firmest on the bass, so levels match across the swap) and a limiter on the master output.
+- **Waveform colours:** a few palettes under View → Waveform colours.
 
 ## Requirements
 

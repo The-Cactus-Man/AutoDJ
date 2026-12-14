@@ -7,6 +7,8 @@ original hard-coded variant (track A from the start on deck A).
 
 Two kinds:
 - "swap" (default): the tracks run together, B's bass swaps in at A's bass_out.
+  The swap sits on a phrase start in both tracks (A's at or before bass_out,
+  B's at or after bass_in), so the phrases run in step.
   Levels change in steps on phrase boundaries, as when a DJ moves a fader on the one.
 - "cut" (fallback when the tempos are too far apart, even at half/double
   tempo): A fades out during the last beat before a phrase boundary and B
@@ -81,13 +83,24 @@ def choose_ratio(master_bpm: float, b_bpm: float) -> tuple[float, float]:
     return best, master_bpm * best / b_bpm - 1.0
 
 
+def _phrase(track: Track) -> tuple[int, int]:
+    a = track.analysis or {}
+    return int(a.get("phrase_bars") or 8), int(a.get("phrase_offset_bars") or 0)
+
+
 def next_phrase_bar(track: Track, bar: float) -> int:
     """First phrase boundary (per the track's phrase length) at or after bar `bar`."""
-    a = track.analysis or {}
-    pb = int(a.get("phrase_bars") or 8)
-    off = int(a.get("phrase_offset_bars") or 0)
+    pb, off = _phrase(track)
     k = math.ceil((bar - off) / pb - 1e-9)
     return off + k * pb
+
+
+def prev_phrase_bar(track: Track, bar: float) -> int:
+    """Last phrase boundary at or before bar `bar`; the first one in the
+    track if there is none before it."""
+    pb, off = _phrase(track)
+    b = off + math.floor((bar - off) / pb + 1e-9) * pb
+    return b if b >= 0 else next_phrase_bar(track, 0)
 
 
 def _marker_bar(track: Track, *names, default=None):
@@ -134,7 +147,11 @@ def plan_transition(mx: Mixer, out: str, inn: str, B: Track, now: float | None =
     b_in = _marker_bar(B, "bass_in")
     if b_in is None:                         # no clear bass: swap after 16 bars
         b_in = (_marker_bar(B, "mix_in", default=0) or 0) + 16
-    b_in = min(b_in, _n_bars(B) - 16)
+    # the swap sits on a phrase start in both tracks, so their phrases run in
+    # step: B's at or after its bass in (B's bass is held back until then)
+    b_in = next_phrase_bar(B, b_in)
+    if b_in > _n_bars(B) - 16:
+        b_in = prev_phrase_bar(B, _n_bars(B) - 16)
     # B starts no earlier than its "in" (where the steady tempo starts)
     b_mix_in = _marker_bar(B, "mix_in", default=0) or 0
     b_start = max(0, b_in - overlap_bars, min(b_mix_in, b_in))
@@ -143,14 +160,16 @@ def plan_transition(mx: Mixer, out: str, inn: str, B: Track, now: float | None =
             and b_rhythm <= b_in):
         b_bar = b_in                         # early bass with drums: swap there
     else:
-        b_bar = max(b_in, b_start + min_overlap)
+        b_bar = next_phrase_bar(B, max(b_in, b_start + min_overlap))
     want = b_bar - b_start                   # wanted overlap in B bars
     mb_per_bbar = 4 / ratio                  # master beats per B bar
 
     if mode == "now":
         a_bar = next_phrase_bar(A, a_bar_at(lim + now_min_overlap * mb_per_bbar))
     else:
-        a_bar = (_marker_bar(A, "bass_out", "mix_out", default=a_end_bar - 16) or 0) + extra_bars
+        # A's swap: the phrase start at or before its bass out (A's bass is still there)
+        a_bar = prev_phrase_bar(A, _marker_bar(A, "bass_out", "mix_out", default=a_end_bar - 16)
+                                or 0) + extra_bars
     a_bar = min(a_bar, a_end_bar)
     S = master_of_a_bar(a_bar)
     room = (S - lim) / mb_per_bbar           # B bars that fit before the swap
@@ -219,7 +238,8 @@ def _plan_cut(mx, out, inn, B, now, mode, extra_bars, lim, master_of_a_bar, a_ba
     if mode == "now":
         a_bar = next_phrase_bar(A, a_bar_at(lim))
     else:
-        a_bar = (_marker_bar(A, "mix_out", "bass_out", default=a_end_bar) or 0) + extra_bars
+        a_bar = prev_phrase_bar(A, _marker_bar(A, "mix_out", "bass_out", default=a_end_bar)
+                                or 0) + extra_bars
         if master_of_a_bar(a_bar) < lim:
             a_bar = next_phrase_bar(A, a_bar_at(lim))
     a_bar = min(a_bar, a_end_bar)

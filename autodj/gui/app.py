@@ -31,6 +31,7 @@ from .. import corrections, paths
 from ..director import AUDIO_EXT, Director
 from ..live import LivePlayer
 from . import theme as T
+from . import waveform as WF
 from .waveform import Wave, render, wave_job
 
 ZOOM_BEATS = 32               # master beats visible in the zoomed waveform
@@ -189,7 +190,7 @@ class ZoomView(QWidget):
         sideways. It is extended forwards in small chunks, and redrawn completely
         only when the deck moves or the size changes."""
         key = (id(tr), id(wave), d.master_anchor, d.track_anchor, d.ratio,
-               d.start_master, d.stop_master, bpp, H)
+               d.start_master, d.stop_master, bpp, H, WF.PALETTE_GEN)
         st = self._strip
         w = j_need1 - j_need0
         if st is not None and st[0] == key and st[1] <= j_need0:
@@ -338,7 +339,7 @@ class OverviewView(QWidget):
         self.s.mark_menu(self.deck, tr, t, ev.globalPos(), False)
 
     def _image(self, tr, wave, W, H):
-        key = (id(tr), W, H)
+        key = (id(tr), W, H, WF.PALETTE_GEN)
         if self._cache[0] != key:
             pos = np.linspace(0, len(tr.audio), W + 1)
             lo, mi, hi = wave.columns(pos, tr.sr)
@@ -370,13 +371,13 @@ class OverviewView(QWidget):
             p.fillRect(QRectF(0, 0, x_of_t(t_now), H), QColor(8, 7, 10, 140))
         for name, mk in (tr.analysis.get("markers") or {}).items():
             if mk:
-                p.setPen(QPen(T.qc(T.MARKERS.get(name, T.DIM)), 1.2))
+                p.setPen(QPen(T.qc(T.MARKERS.get(name, T.DIM)), 2.2))
                 x = x_of_t(mk["time"])
                 p.drawLine(QLineF(x, 0, x, H))
         plan = self.s.plan()
         if plan is not None and self.deck in (plan.out_deck, plan.in_deck):
             t = float(tr.beat_to_sample(d.track_beat_at(plan.swap_beat))) / tr.sr
-            p.setPen(QPen(T.qc(T.SIGNAL), 2))
+            p.setPen(QPen(T.qc(T.SIGNAL), 3))
             p.drawLine(QLineF(x_of_t(t), 0, x_of_t(t), H))
         p.setPen(Qt.NoPen)
         p.setBrush(T.qc(T.TEXT))
@@ -796,6 +797,9 @@ class QueuePanel(QFrame):
         self.up = QPushButton("Up")
         self.down = QPushButton("Down")
         self.remove = QPushButton("Remove")
+        self.clear = QPushButton("Clear")
+        self.clear.setToolTip("Empty the queue. While playing, the upcoming tracks are removed; "
+                              "the playing track and the history stay.")
         self.smart = QPushButton("Smart order")
         self.smart.setToolTip("Order the unplayed tracks so they fit together: tempo (preferably "
                               "rising), key (Camelot) and style (breakbeat / four-to-the-floor). "
@@ -804,7 +808,7 @@ class QueuePanel(QFrame):
         self.restart.setToolTip("Reset play status: the next start begins with the first track "
                                 "(only when stopped)")
         for i, w in enumerate((self.add_files, self.add_dir, None, self.play_next, self.up, self.down,
-                               self.remove, None, self.smart, self.restart)):
+                               self.remove, self.clear, None, self.smart, self.restart)):
             if w is None:
                 sep = QFrame()
                 sep.setFixedSize(1, 16)
@@ -931,6 +935,7 @@ class MainWindow(QMainWindow):
         self._wave_jobs: dict = {}
         from concurrent.futures import ProcessPoolExecutor
         self.wave_pool = ProcessPoolExecutor(max_workers=1)
+        self.editors = {}                     # path -> TrackEditor
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -969,6 +974,7 @@ class MainWindow(QMainWindow):
         q.up.clicked.connect(lambda: self.move_sel(-1))
         q.down.clicked.connect(lambda: self.move_sel(+1))
         q.remove.clicked.connect(self.remove_sel)
+        q.clear.clicked.connect(self.clear_queue)
         q.restart.clicked.connect(self.restart_queue)
         q.smart.clicked.connect(self.smart_sort)
         q.table.horizontalHeader().sectionClicked.connect(self.sort_by)
@@ -993,6 +999,8 @@ class MainWindow(QMainWindow):
         if st.get("keylock") in ("finer", "faster", "off"):
             self.center.keylock.setCurrentText(st["keylock"])
         self.center.mbc.setChecked(bool(st.get("mbc")))
+        if st.get("palette"):
+            self.set_palette(st["palette"])
         if st.get("geometry"):
             from PySide6.QtCore import QByteArray
             self.restoreGeometry(QByteArray.fromBase64(st["geometry"].encode()))
@@ -1059,6 +1067,7 @@ class MainWindow(QMainWindow):
         m.addAction("Original order (#)").triggered.connect(lambda: self.sort_by(0))
         m.addSeparator()
         m.addAction("Start over from the first track").triggered.connect(self.restart_queue)
+        m.addAction("Clear queue").triggered.connect(self.clear_queue)
         m = mb.addMenu("View")
         grp = QActionGroup(self)
         self.layout_actions = {}
@@ -1079,6 +1088,26 @@ class MainWindow(QMainWindow):
         self.act_log.setChecked(True)
         self.act_log.setShortcut(QKeySequence("Ctrl+L"))
         self.act_log.triggered.connect(lambda: self.set_layout(self.layout_mode))
+        m.addSeparator()
+        sub = m.addMenu("Waveform colours")
+        grp = QActionGroup(self)
+        self.palette_actions = {}
+        for k, pal in WF.PALETTES.items():
+            a = sub.addAction(pal["name"])
+            a.setCheckable(True)
+            a.setChecked(k == WF.PALETTE)
+            a.triggered.connect(lambda _=False, k=k: self.set_palette(k))
+            grp.addAction(a)
+            self.palette_actions[k] = a
+
+    def set_palette(self, name: str):
+        if not WF.set_palette(name):
+            return
+        self.palette_actions[name].setChecked(True)
+        for w in self.findChildren(QWidget):
+            w.update()
+        for ed in self.editors.values():
+            ed.view.update()
 
     def set_layout(self, mode: str):
         if mode not in self.LAYOUTS:
@@ -1185,6 +1214,7 @@ class MainWindow(QMainWindow):
                 "resume": self.resume_index(),
                 "keylock": self.center.keylock.currentText(),
                 "mbc": dj.mx.mbc is not None,
+                "palette": WF.PALETTE,
                 "layout": self.layout_mode,
                 "show_log": self.act_log.isChecked(),
                 "geometry": bytes(self.saveGeometry().toBase64()).decode()}
@@ -1212,6 +1242,8 @@ class MainWindow(QMainWindow):
         head.setEnabled(False)
         menu.addSeparator()
         acts = {}
+        edit = menu.addAction("Open in editor …")
+        menu.addSeparator()
         acts[menu.addAction(f"Downbeat here   ({ft(t_beat)})")] = {"downbeat": ft(t_beat)}
         if fine:
             acts[menu.addAction(f"Beat here — shift the beat grid   ({ft(t)})")] = {
@@ -1237,7 +1269,9 @@ class MainWindow(QMainWindow):
             sub.addSeparator()
             acts[sub.addAction("All for this track")] = {k: None for k in corr} | {"note": None}
         chosen = self._exec_menu(menu, pos)
-        if chosen in acts:
+        if chosen is edit:
+            self.open_editor(tr.path)
+        elif chosen in acts:
             self.apply_correction(tr.path, acts[chosen])
 
     @staticmethod
@@ -1268,6 +1302,8 @@ class MainWindow(QMainWindow):
         head.setEnabled(False)
         menu.addSeparator()
         cmds, corr_acts = {}, {}
+        cmds[menu.addAction("Open in editor …")] = lambda: self.open_editor(path)
+        menu.addSeparator()
         if role in ("played", "skipped", "error"):
             cmds[menu.addAction("Play again next")] = lambda: dj.requeue(i, next_up=True)
             cmds[menu.addAction("Mark as unplayed (back to the end of the queue)")] = \
@@ -1294,6 +1330,17 @@ class MainWindow(QMainWindow):
         elif chosen in cmds:
             if cmds[chosen]() is False:
                 self._refused()
+
+    def open_editor(self, path):
+        """One editor window per track; opening it again brings it forward."""
+        ed = self.editors.get(path)
+        if ed is None:
+            from .editor import TrackEditor
+            ed = self.editors[path] = TrackEditor(self, path)
+            T.dark_title_bar(ed)
+        ed.show()
+        ed.raise_()
+        ed.activateWindow()
 
     @staticmethod
     def _show_in_folder(path):
@@ -1358,6 +1405,8 @@ class MainWindow(QMainWindow):
         if dj.next_idx >= len(dj.paths):
             self.log("The queue is empty: add tracks (drag in files, folders or playlists).")
             return
+        for ed in self.editors.values():
+            ed.stop()
         self.starting = True
         self.center.set_playing("starting")
         self.center.keylock.setEnabled(False)
@@ -1465,6 +1514,30 @@ class MainWindow(QMainWindow):
             self.new_director(paths)
             self.s.dj.seq, self.s.dj._seq_next = seq, nxt
             self.log("  play status reset")
+
+    def clear_queue(self):
+        dj = self.s.dj
+        if self.s.player or self.starting:
+            n = len(dj.paths) - dj.next_idx
+            if n <= 0:
+                self.log("  clear: no upcoming tracks")
+                return
+            if not self._confirm(f"Remove the {n} upcoming track{'' if n == 1 else 's'}? "
+                                 "The playing track stays."):
+                return
+            removed = sum(bool(dj.remove(i)) for i in range(len(dj.paths) - 1, dj.next_idx - 1, -1))
+            kept = n - removed
+            self.log(f"  cleared {removed} upcoming track{'' if removed == 1 else 's'}"
+                     + (" (the one mixing in stays)" if kept else ""))
+            return
+        if not dj.paths:
+            return
+        n = len(dj.paths)
+        if self._confirm(f"Remove all {n} track{'' if n == 1 else 's'} from the queue?"):
+            self.new_director([])
+            self._sort = (None, False)
+            self.save_state()
+            self.log("  queue cleared")
 
     def remove_sel(self):
         i, dj = self.queue.selected(), self.s.dj
@@ -1584,6 +1657,10 @@ class MainWindow(QMainWindow):
     def closeEvent(self, ev):
         if self.s.player and not getattr(self, "force_close", False):
             if not self._confirm("Music is playing. Quit AutoDJ?"):
+                ev.ignore()
+                return
+        for ed in list(self.editors.values()):
+            if not ed.close():
                 ev.ignore()
                 return
         self.save_state()

@@ -18,10 +18,10 @@ import numpy as np
 
 from .analyze import analyze_file
 from .decode import decode
+from .director import TARGET_LUFS
 from .engine.core import Mixer, Track
 from .engine.transition import plan_bass_swap
 
-TARGET_LUFS = -13.0
 BLOCK = 4096        # 85 ms at 48 kHz: latency does not matter, stability does
 
 

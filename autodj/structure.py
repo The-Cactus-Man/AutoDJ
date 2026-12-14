@@ -239,7 +239,9 @@ def downbeat_and_phrase(bf: BeatFeatures, force_downbeat: int | None = None,
         sx = np.sort(x)
         return float((sx[-1] - sx[-2]) / (sx[-1] + 1e-9))
 
-    return d, o, phrase_bars, conf(db_scores), conf(ph_scores), R
+    # bar_w: how strongly each bar (from downbeat d) starts something new; the
+    # editor shows it and scores the phrase alternatives with it
+    return d, o, phrase_bars, conf(db_scores), conf(ph_scores), bar_w
 
 
 # ---------------------------------------------------------------- markers

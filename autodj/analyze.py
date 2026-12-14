@@ -20,7 +20,7 @@ import numpy as np
 
 from . import corrections, paths
 
-ANALYSIS_VERSION = 43
+ANALYSIS_VERSION = 44
 ANALYSIS_SR = 22050
 AUDIO_EXT = {".flac", ".mp3", ".ogg", ".wav", ".m4a", ".aiff", ".aif", ".opus"}
 DEFAULT_CACHE = paths.CACHE_DIR
@@ -157,12 +157,12 @@ def analyze_file(path: str, cache: Path = DEFAULT_CACHE, force: bool = False,
         k = int(round((t_kick - bf.times[0]) / grid.period))
         if t_kick < 2.0 and 0 <= k < len(bf.times) and abs(t_kick - bf.times[k]) < 0.15 * grid.period:
             start_beat = k
-    d, o, L, db_conf, ph_conf, _ = stm.downbeat_and_phrase(bf, start_beat=start_beat)
+    d, o, L, db_conf, ph_conf, change = stm.downbeat_and_phrase(bf, start_beat=start_beat)
     if "downbeat" in corr:
         k = int(np.argmin(np.abs(bf.times - corrections.parse_time(corr["downbeat"]))))
         if k % 4 != d:
             d = k % 4
-            _, o, L, _, ph_conf, _ = stm.downbeat_and_phrase(bf, force_downbeat=d)
+            _, o, L, _, ph_conf, change = stm.downbeat_and_phrase(bf, force_downbeat=d)
     L = int(corr.get("phrase_bars", L))
     o = int(corr.get("phrase_offset_bars", o)) % L
     bars = stm.bars_from_beats(bf, d)
@@ -232,6 +232,9 @@ def analyze_file(path: str, cache: Path = DEFAULT_CACHE, force: bool = False,
             "bass_on": [bool(x) for x in mk["bass_on"]],
             "phrase_start": [bool(x) for x in mk["phrase_start"]],
             "sync": [round(float(x), 2) for x in bars["sync"]],
+            # change at each bar start (bass and timbre entries), 0..1
+            "change": [round(float(x), 3) for x in np.asarray(change) / (np.max(change) + 1e-9)]
+            if len(change) else [],
         },
         "corrections": corr,
         "analysis_seconds": None,

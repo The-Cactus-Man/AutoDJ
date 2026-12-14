@@ -36,10 +36,7 @@ MANUAL = "#f07a52"     # manual control
 ERROR = "#e5634f"
 OK = "#9cc28a"
 
-# the waveform's bands, low innermost (RGB)
-BAND_LOW = (196, 84, 60)       # rust
-BAND_MID = (214, 160, 92)      # brass
-BAND_HIGH = (238, 230, 212)    # bone
+# the waveform's band colours are palettes: see waveform.PALETTES
 
 MARKERS = {
     "mix_in": "#9cc28a",

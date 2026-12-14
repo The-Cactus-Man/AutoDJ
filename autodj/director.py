@@ -33,7 +33,7 @@ from .engine.core import Mixer, Track
 from .engine.dsp import MultibandCompressor
 from .engine.transition import cancel_plan, plan_transition
 
-TARGET_LUFS = -13.0
+TARGET_LUFS = -14.0     # 1 dB below the old −13: headroom for the limiter (2026-12-14)
 BLOCK = 4096            # 85 ms at 48 kHz
 AHEAD_BLOCKS = 24       # live pre-rendering: about 2 s
 AUDIO_EXT = {".flac", ".mp3", ".ogg", ".wav", ".m4a", ".aac", ".aiff", ".aif", ".opus"}

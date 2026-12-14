@@ -15,13 +15,35 @@ import numpy as np
 RATE = 150.0                  # columns per second
 WORK_SR = 12000
 
-# colours (RGB): low, mid, high. Low is drawn at the back.
-COLORS = {
-    "low": (196, 84, 60),      # rust   (theme.BAND_LOW)
-    "mid": (214, 160, 92),     # brass
-    "high": (238, 230, 212),   # bone
+# Palettes (RGB): low, mid, high. Low is drawn innermost.
+PALETTES = {
+    "ember": {"name": "Ember — rust, brass, bone",
+              "low": (196, 84, 60), "mid": (214, 160, 92), "high": (238, 230, 212)},
+    "steel": {"name": "Steel — slate blue, ice",
+              "low": (64, 104, 168), "mid": (122, 168, 204), "high": (226, 236, 242)},
+    "club": {"name": "Club — blue lows, orange mids, white highs",
+             "low": (38, 98, 226), "mid": (236, 146, 44), "high": (244, 244, 244)},
+    "sage": {"name": "Sage — moss, sage, chalk",
+             "low": (76, 118, 98), "mid": (134, 184, 166), "high": (232, 236, 224)},
+    "mono": {"name": "Mono — greys, colour only on the markers",
+             "low": (104, 100, 96), "mid": (160, 155, 148), "high": (236, 231, 223)},
 }
+DEFAULT_PALETTE = "ember"
+COLORS = {k: PALETTES[DEFAULT_PALETTE][k] for k in ("low", "mid", "high")}
+PALETTE = DEFAULT_PALETTE
+PALETTE_GEN = 0                # bumped on every change: part of the views' image cache keys
 BG = (14, 13, 16)              # theme.WAVE_BG
+
+
+def set_palette(name: str) -> bool:
+    """Switch the waveform colours. False if the palette does not exist."""
+    global PALETTE, PALETTE_GEN
+    if name not in PALETTES:
+        return False
+    COLORS.update({k: PALETTES[name][k] for k in ("low", "mid", "high")})
+    PALETTE = name
+    PALETTE_GEN += 1
+    return True
 
 
 class Wave:
