@@ -21,7 +21,7 @@ import numpy as np
 
 from . import corrections, paths
 
-ANALYSIS_VERSION = 48
+ANALYSIS_VERSION = 49
 ANALYSIS_SR = 22050
 AUDIO_EXT = {".flac", ".mp3", ".ogg", ".oga", ".wav", ".m4a", ".mp4", ".aac", ".aiff", ".aif", ".opus", ".wma"}
 DEFAULT_CACHE = paths.CACHE_DIR

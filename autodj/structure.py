@@ -29,6 +29,22 @@ BASS_KEEP = -9.0       # dB, hysteresis: the section continues while the bass st
 BASS_OUT_DROP = 5.0   # dB below the bass section's level (75th percentile): the bass has gone (kick outro)
 MIN_BASS_TAIL = 4     # bars in a row to count
 BASS_RUN_MEDIAN = -4.0  # dB: the bass section's median to count as real bass (not intro)
+# MAIN (bass_in): the first phrase start where the tonal bass (between the kicks)
+# is within MAIN_TOL dB of its full level (90th percentile) over MAIN_BARS bars.
+# Measured against Cactus's 42 corrected tracks: the swap lands right in 15
+# (the bass-level rule before: 8), the same with the setting chosen without the track.
+MAIN_TOL, MAIN_BARS = 2.0, 4
+# OUTRO (bass_out): where the content ends and only DJ beats, a fade-out or the
+# end follow. The phrase start (or OUT) where the mid band (melody, lead) of the
+# OUTRO_BEFORE bars before lies furthest above every OUTRO_WIN-bar stretch after
+# it, up to OUT. At OUT itself the level after counts as at least OUTRO_TAIL dB
+# (rel. the 90th percentile). 47 corrected tracks: swap right in 24 (before: 10).
+OUTRO_BEFORE, OUTRO_WIN, OUTRO_TAIL = 16, 8, -4.0
+# MAIN and OUTRO move at most this many bars from where the bass rules put them
+# (Cactus's corrections: never more than 32). Further is a track the rules do not
+# fit (breakbeat, minimal: the tonal bass or the mid band never settles); the
+# bass rules' marker stays.
+MARKER_MAX_MOVE = 32
 
 
 @dataclass
@@ -300,6 +316,10 @@ def bars_from_beats(bf: BeatFeatures, downbeat: int):
         "rms_db": pw(bf.rms_db),
         "kick": np.array([bf.kick[i:i + 4].mean() for i in idx]),
         "onset": np.array([bf.onset[i:i + 4].mean() for i in idx]),
+        # for MAIN and OUTRO: plain means of the dB values
+        "harm_db": np.array([bf.bass_harm_db[i:i + 4].mean() for i in idx]),
+        "mid_db": np.array([bf.mel[i:i + 4, n // 6:2 * n // 3].mean() for i in idx])
+        if (n := bf.mel.shape[1]) else np.zeros(nb),
     }
 
 
@@ -437,6 +457,42 @@ def legacy_phrase_anchor(change, offset: int, m: int) -> int | None:
     o = int(offset) % m
     cand = [b for b in range(o, max(o + 1, len(change) // 2), m) if b < len(change)]
     return max(cand, key=lambda b: (change[b], -b)) if cand else None
+
+
+def main_start(harm_db, phrase_start, mix_in, fallback):
+    """MAIN: where the track takes over (see MAIN_TOL)."""
+    h = np.asarray(harm_db, float)
+    h = h - np.percentile(h, 90)
+    nb = len(h)
+    for c in range(int(mix_in), nb - MAIN_BARS + 1):
+        if phrase_start[c] and h[c:c + MAIN_BARS].mean() >= -MAIN_TOL:
+            return c if fallback is None or c <= fallback + MARKER_MAX_MOVE else fallback
+    return fallback
+
+
+def outro_start(mid_db, phrase_start, mix_in, mix_out, fallback):
+    """OUTRO: where the content ends (see OUTRO_BEFORE)."""
+    f = np.asarray(mid_db, float)
+    f = f - np.percentile(f, 90)
+    nb = len(f)
+    mo = int(min(mix_out, nb))
+    cands = [c for c in range(int(mix_in) + OUTRO_BEFORE, mo) if phrase_start[c]] + [mo]
+    if mo < 1:
+        return fallback
+    best, pick = None, fallback
+    for c in cands:
+        if c < mo:
+            w = min(OUTRO_WIN, mo - c)
+            cs = np.concatenate([[0.0], np.cumsum(f[c:mo])])
+            after = float(((cs[w:] - cs[:-w]) / w).max())
+        else:               # no outro of its own: what follows OUT
+            after = max(float(f[c:].mean()) if c < nb else OUTRO_TAIL, OUTRO_TAIL)
+        score = float(f[max(0, c - OUTRO_BEFORE):c].mean()) - after
+        if best is None or score > best:
+            best, pick = score, c
+    if fallback is not None and pick < fallback - MARKER_MAX_MOVE:
+        return fallback
+    return pick
 
 
 def find_markers(bars: dict, phrase_starts, phrase_bars: int, bar_seconds: float,
@@ -591,8 +647,12 @@ def find_markers(bars: dict, phrase_starts, phrase_bars: int, bar_seconds: float
         mix_out = max(mix_out, min(bass_out, nb)) if fade_start is None else mix_out
         bass_out = min(bass_out, mix_out)   # the bass is not counted into a fade-out
 
+    if "harm_db" in bars and nb:
+        bass_in = main_start(bars["harm_db"], phrase_start, mix_in, bass_in)
+        bass_out = outro_start(bars["mid_db"], phrase_start, mix_in, mix_out, bass_out)
+
     breakdowns = []
-    if bass_in is not None:
+    if bass_in is not None and bass_out is not None:
         for a, b in _runs(~on):
             if a > bass_in and b < bass_out and b - a >= MIN_BREAKDOWN:
                 breakdowns.append({"start": marker(a), "end": marker(b),
