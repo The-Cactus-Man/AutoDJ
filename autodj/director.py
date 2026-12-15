@@ -587,7 +587,7 @@ class Director:
                 and "phrase_starts" not in corr:
             w.append("phrases uncertain")
         if not (a.get("markers") or {}).get("bass_in"):
-            w.append("no bass in")
+            w.append("no main start")
         return w
 
     def analysis_state(self, path):

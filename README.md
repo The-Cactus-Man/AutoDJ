@@ -7,11 +7,11 @@ It is made for continuous playback of a folder or playlist, with as little atten
 ## Features
 
 - **Beat grid:** exact tempo and phase, fitted to the whole track. Downbeats and phrases (4, 8 or 16 bars) are found from the music itself.
-- **Mix points:** where the steady beat starts, where the bass comes in and goes out, and where the track ends.
+- **Mix points:** where the mix can start (START), where the track takes over (MAIN), where its content ends and only DJ beats or a fade-out follow (OUTRO), and where it ends (OUT).
 - **Transitions:**
   - The incoming track starts a whole intro ahead of the swap, up to 64 bars.
-  - The bass swap lands on a phrase boundary in both tracks (just before the outgoing bass ends,
-    just after the incoming bass starts), so the phrases run in step. Each deck has a three-band EQ.
+  - The bass swap lands on a phrase boundary in both tracks (where the outgoing track's outro starts
+    and where the incoming track takes over), so the phrases run in step. Each deck has a three-band EQ.
   - Tempo glides gradually to the new track's tempo after the swap.
 - **Keylock:** Rubber Band time-stretching keeps the pitch when the tempo changes. It can be turned off.
 - **Smart order:** optionally sorts the queue by tempo, key (Camelot wheel) and style.

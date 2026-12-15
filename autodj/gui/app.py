@@ -39,20 +39,22 @@ ZOOM_BEATS = 32               # master beats visible in the zoomed waveform
 STRIP_CHUNK = 48              # columns the waveform strip is extended by at a time
 EQ_MIN, EQ_MAX = -40.0, 6.0   # dB on the faders; below EQ_MIN = kill
 KILL_DB = -60.0
-MARKER_LABELS = {"mix_in": "START", "bass_in": "BASS IN", "bass_out": "BASS OUT",
+MARKER_LABELS = {"mix_in": "START", "bass_in": "MAIN", "bass_out": "OUTRO",
                  "mix_out": "OUT", "fade_start": "FADE"}
-MARK_FIELDS = {"mix_in": "Start", "bass_in": "Bass in", "bass_out": "Bass out", "mix_out": "Mix out"}
+MARK_FIELDS = {"mix_in": "Start", "bass_in": "Main", "bass_out": "Outro", "mix_out": "Out"}
 MARKER_HELP = {
     "mix_in": "START (green) — where the mix starts: as the incoming track it begins to be "
               "heard here (mid and high only, its bass is held back until the swap). "
               "Where the track's steady tempo starts.",
-    "bass_in": "BASS IN (red) — where the bass comes in. As the incoming track, the bass "
-               "swap is on the phrase start at or after this.",
-    "bass_out": "BASS OUT (red, dashed) — where the bass leaves. As the outgoing track, the "
-                "bass swap is on the phrase start at or before this.",
-    "mix_out": "OUT (grey) — mix out: where the track effectively ends. A hard cut "
+    "bass_in": "MAIN (red) — where the track takes over: the bass or whatever else is "
+               "its real start. As the incoming track, the bass swap is here (on the "
+               "phrase start next to it).",
+    "bass_out": "OUTRO (red, dashed) — where the track's content ends: what follows is DJ "
+                "beats, a fade-out or the end. As the outgoing track, the bass swap is on "
+                "the phrase start at or before this.",
+    "mix_out": "OUT (grey) — where the track effectively ends. A hard cut "
                "happens on the phrase start at or before this.",
-    "fade_start": "FADE — where a fade-out starts; mix out follows it. Wrong? Right-click → "
+    "fade_start": "FADE — where a fade-out starts; OUT follows it. Wrong? Right-click → "
                   "Fade-out starts here, or No fade-out.",
     "swap": "SWAP (yellow) — the planned bass swap: the outgoing bass goes out and the "
             "incoming bass comes in here, on a phrase start in both tracks.",
@@ -110,8 +112,8 @@ def draw_tags(p: QPainter, items, W, rows):
 CORR_LABELS = {"bpm": "tempo", "downbeat": "downbeat", "beat_at": "beat", "beat_at_snap": "beat (snapped)",
                "beat_shift": "beat shift", "phrase_bars": "phrase length",
                "phrase_offset_bars": "phrase start (old)", "phrase_starts": "phrase starts",
-               "mix_in": "start", "bass_in": "bass in",
-               "bass_out": "bass out", "mix_out": "mix out", "fade_start": "fade-out"}
+               "mix_in": "start", "bass_in": "main",
+               "bass_out": "outro", "mix_out": "out", "fade_start": "fade-out"}
 
 STATE_FILE = paths.STATE_FILE
 PLAYLIST_DIR = paths.PLAYLIST_DIR
@@ -1400,7 +1402,7 @@ class MainWindow(QMainWindow):
             "phrase_offset_bars": None}
         menu.addSeparator()
         for field, label in MARK_FIELDS.items():
-            acts[menu.addAction(f"{label} here   ({ft(t_bar)})")] = {field: ft(t_bar)}
+            acts[menu.addAction(f"{label}{' starts' if label in ('Main', 'Outro') else ''} here   ({ft(t_bar)})")] = {field: ft(t_bar)}
         acts[menu.addAction(f"Fade-out starts here   ({ft(t_bar)})")] = {"fade_start": ft(t_bar)}
         if (a.get("markers") or {}).get("fade_start"):
             acts[menu.addAction("No fade-out — remove FADE")] = {"fade_start": "none"}

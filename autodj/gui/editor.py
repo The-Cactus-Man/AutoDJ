@@ -3,7 +3,7 @@
 Built around the phrases, since the bass swap lands on a phrase boundary:
 the whole track with numbered bars and phrase boundaries, how strongly each bar
 starts something new (the analysis's evidence), where the phrase grid
-re-phases (an odd-length section before it), and where bass in/out sit
+re-phases (an odd-length section before it), and where MAIN and OUTRO sit
 against the phrases. "Phrase starts here" fixes a phrase start; the grid
 follows it and may still re-phase elsewhere.
 
@@ -36,8 +36,8 @@ from . import theme as T
 from . import waveform as WF
 from .waveform import Wave, render, wave_job
 
-EDITABLE = {"mix_in": "Start", "bass_in": "Bass in", "bass_out": "Bass out", "mix_out": "Mix out"}
-LABELS = {"mix_in": "START", "bass_in": "BASS IN", "bass_out": "BASS OUT", "mix_out": "OUT",
+EDITABLE = {"mix_in": "Start", "bass_in": "Main", "bass_out": "Outro", "mix_out": "Out"}
+LABELS = {"mix_in": "START", "bass_in": "MAIN", "bass_out": "OUTRO", "mix_out": "OUT",
           "fade_start": "FADE"}
 PHRASE_LENGTHS = (4, 8, 16)
 AUDITION_BARS = 4          # Enter plays this many bars before and after a phrase start
@@ -521,7 +521,7 @@ class TrackEditor(QWidget):
         col.addWidget(self.swap_lab)
         row = QHBoxLayout()
         row.setSpacing(4)
-        for name, text in (("bass_in", "Hear bass in"), ("bass_out", "Hear bass out")):
+        for name, text in (("bass_in", "Hear main"), ("bass_out", "Hear outro")):
             b = QPushButton(text)
             b.clicked.connect(lambda _=False, n=name: self.audition_marker(n))
             row.addWidget(b)
@@ -808,7 +808,7 @@ class TrackEditor(QWidget):
                 where = (f"<span style='color:{T.OK}'>next to a phrase start</span> · swaps on bar {swap + 1}"
                          if swap != bar else
                          f"<span style='color:{T.SIGNAL}'>{off} bars into a phrase</span> · "
-                         f"swaps on the bass in")
+                         f"swaps on the main start")
             else:
                 # the mix puts the swap on a phrase start: A's before bass out, B's after bass in
                 swap = bar - off if n == "bass_out" else self.next_start(bar)
@@ -892,7 +892,7 @@ class TrackEditor(QWidget):
             b = min(near, key=lambda b: abs(b - kb))
             local[menu.addAction(f"Remove the phrase start set by hand   (bar {b + 1})")] = ("unphrase", b)
         for n, label in EDITABLE.items():
-            local[menu.addAction(f"{label} here   (bar {kb + 1})")] = ("mark", n, kb)
+            local[menu.addAction(f"{label}{' starts' if label in ('Main', 'Outro') else ''} here   (bar {kb + 1})")] = ("mark", n, kb)
         menu.addSeparator()
         grid = {}
         grid[menu.addAction(f"Fade-out starts here   (bar {kb + 1})")] = {"fade_start": ft(bars[kb])}
