@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMenu, QMessageBox, QPushBut
 
 from .. import corrections
 from ..engine.core import Track
-from ..engine.transition import BASS_OUT_SLACK
+from ..engine.transition import BASS_OUT_SLACK, bass_in_swap_bar
 from . import theme as T
 from . import waveform as WF
 from .waveform import Wave, render, wave_job
@@ -395,7 +395,7 @@ class EditorView(QWidget):
             self._tag(p, x, y, label, col)
             if name in ("bass_in", "bass_out"):
                 off = bar - ed.prev_start(bar)
-                if off and not (name == "bass_out" and ed.is_start(bar + BASS_OUT_SLACK)):
+                if off and name == "bass_out" and not ed.is_start(bar + BASS_OUT_SLACK):
                     self._tag(p, x, y + 18, f"+{off} BAR{'S' if off > 1 else ''}", T.BG2, T.SIGNAL)
 
         # hover: the bar the mouse is over
@@ -793,6 +793,13 @@ class TrackEditor(QWidget):
             elif n == "bass_out" and self.is_start(bar + BASS_OUT_SLACK):
                 where = (f"<span style='color:{T.OK}'>a bar before a phrase start</span>"
                          f" · swaps on bar {bar + BASS_OUT_SLACK + 1}")
+            elif n == "bass_in":
+                # B's swap is on its bass in (transition.bass_in_swap_bar)
+                swap = bass_in_swap_bar(bar, self.prev_start(bar), self.next_start(bar))
+                where = (f"<span style='color:{T.OK}'>next to a phrase start</span> · swaps on bar {swap + 1}"
+                         if swap != bar else
+                         f"<span style='color:{T.SIGNAL}'>{off} bars into a phrase</span> · "
+                         f"swaps on the bass in")
             else:
                 # the mix puts the swap on a phrase start: A's before bass out, B's after bass in
                 swap = bar - off if n == "bass_out" else self.next_start(bar)

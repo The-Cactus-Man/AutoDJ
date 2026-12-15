@@ -7,8 +7,9 @@ original hard-coded variant (track A from the start on deck A).
 
 Two kinds:
 - "swap" (default): the tracks run together, B's bass swaps in at A's bass_out.
-  The swap sits on a phrase start in both tracks (A's at or before bass_out,
-  B's at or after bass_in), so the phrases run in step.
+  The swap sits on B's bass in (on its phrase start when the bass in is on or
+  next to one) and on a phrase start in A (at or before bass_out), so the
+  phrases run in step.
   Levels change in steps on phrase boundaries, as when a DJ moves a fader on the one.
 - "cut" (fallback when the tempos are too far apart, even at half/double
   tempo): A fades out during the last beat before a phrase boundary and B
@@ -39,6 +40,12 @@ MIN_TAIL_BARS = 8
 # bass out up to this many bars before a phrase start still swaps on it (Cactus's
 # corrected bass outs: 11 of 48 one bar before the phrase start)
 BASS_OUT_SLACK = 1
+# B's swap is on its bass in: that is where the swap has its effect (Cactus). A
+# bass in this many bars after a phrase start swaps on that phrase start (a bar
+# without bass), one bar before a phrase start on that phrase start (the bass
+# leads into it); in the middle of a phrase, on the bass in itself (the drop
+# matters more than the phrase).
+BASS_IN_SLACK = 1
 MAX_STRETCH = 0.16          # larger tempo distance (after ×2/×½) → cut (16 %, by ear)
 # Overlap before the swap: all of B's intro, at most this many bars (long
 # intros, e.g. deep house, should be mixed in for a long time). At least min_overlap.
@@ -142,6 +149,15 @@ def prev_phrase_bar(track: Track, bar: float) -> int:
     return st[k]
 
 
+def bass_in_swap_bar(bass_in: int, prev_start: int, next_start: int) -> int:
+    """Where B's bass swap goes for a bass in between two phrase starts."""
+    if bass_in - prev_start <= BASS_IN_SLACK:
+        return prev_start
+    if next_start - bass_in <= 1:
+        return next_start
+    return bass_in
+
+
 def _marker_bar(track: Track, *names, default=None):
     m = (track.analysis or {}).get("markers", {})
     for n in names:
@@ -185,18 +201,20 @@ def plan_transition(mx: Mixer, out: str, inn: str, B: Track, now: float | None =
 
     b_in = _marker_bar(B, "bass_in")
     if b_in is None:                         # no clear bass: swap after 16 bars
-        b_in = (_marker_bar(B, "mix_in", default=0) or 0) + 16
-    # the swap sits on a phrase start in both tracks, so their phrases run in
-    # step: B's at or after its bass in (B's bass is held back until then)
-    b_in = next_phrase_bar(B, b_in)
+        b_in = next_phrase_bar(B, (_marker_bar(B, "mix_in", default=0) or 0) + 16)
+    else:
+        # the swap is on B's bass in (on a phrase start in A): the phrase start
+        # it is on or next to, else the bass in itself (bass_in_swap_bar)
+        b_in = bass_in_swap_bar(b_in, prev_phrase_bar(B, b_in), next_phrase_bar(B, b_in))
     if b_in > _n_bars(B) - 16:
         b_in = prev_phrase_bar(B, _n_bars(B) - 16)
     # B starts no earlier than its "in" (where the steady tempo starts)
     b_mix_in = _marker_bar(B, "mix_in", default=0) or 0
     b_start = max(0, b_in - overlap_bars, min(b_mix_in, b_in))
     b_rhythm = B.analysis.get("rhythm_in", b_mix_in) if B.analysis else b_mix_in
-    if (b_in - b_start < min_overlap and b_in >= EARLY_SWAP_MIN_BARS
-            and b_rhythm <= b_in):
+    if b_in - b_start >= min_overlap:
+        b_bar = b_in                         # the intro is long enough: on the bass in
+    elif b_in >= EARLY_SWAP_MIN_BARS and b_rhythm <= b_in:
         b_bar = b_in                         # early bass with drums: swap there
     else:
         b_bar = next_phrase_bar(B, max(b_in, b_start + min_overlap))
