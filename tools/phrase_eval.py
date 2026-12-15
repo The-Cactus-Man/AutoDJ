@@ -249,6 +249,57 @@ def report(verbose=False):
                     print(f"    {n[:55]:55}  " + "; ".join(line))
 
 
+# Tracks Cactus called hopeless (no structure to measure against)
+IGNORE = ("Insomniak", "Plastic Dreams")
+
+
+def auto_markers(t, find=None):
+    """The markers as the analysis finds them without marker corrections (grid,
+    downbeat and phrase corrections still apply). find: a replacement for
+    structure.find_markers, to try rules."""
+    from autodj import corrections as C, structure as stm
+    c, r, bf = t["corrections"], t["result"], t["bf"]
+    bars = stm.bars_from_beats(bf, r["downbeat_beat"])
+    bars["sync"] = stm.bar_sync(t["env"], t["ofps"], bf.times, bars["beat_index"])
+    L, starts = app_rule(t)
+    fade = c.get("fade_start")
+    force = None
+    if fade not in (None, "none"):
+        st = np.asarray(bars["start"], float)
+        force = int(np.argmin(np.abs(st - C.parse_time(fade))))
+    mk = (find or stm.find_markers)(bars, starts, L, t["bar_seconds"], t["duration"],
+                                    no_fade=fade == "none", force_fade=force)
+    return mk, bars
+
+
+def markers_report(find=None, verbose=False):
+    """Analysis bass in / bass out against the corrected ones (bars, analysis - hand)."""
+    sys.path.insert(0, str(ROOT))
+    out = {}
+    for t in load():
+        if any(x in t["name"] for x in IGNORE):
+            continue
+        mk, _ = auto_markers(t, find)
+        for name in ("bass_in", "bass_out"):
+            if name in t["corrections"] and t["result"]["markers"].get(name):
+                truth = t["result"]["markers"][name]["bar"]
+                got = (mk["markers"].get(name) or {}).get("bar")
+                out.setdefault(name, []).append((t["name"], truth, got))
+    for name, rows in out.items():
+        d = [g - tr for _, tr, g in rows if g is not None]
+        exact = sum(1 for x in d if x == 0)
+        near = sum(1 for x in d if abs(x) <= 1)
+        none = sum(1 for _, _, g in rows if g is None)
+        print(f"{name}: {len(rows)} corrected; analysis exact {exact}, within 1 bar {near}, "
+              f"missing {none}; too early {sum(1 for x in d if x < -1)}, too late {sum(1 for x in d if x > 1)}")
+        if verbose:
+            for n, tr, g in sorted(rows, key=lambda r: (r[2] or 0) - r[1]):
+                if g != tr:
+                    print(f"    {n[:50]:50} hand {tr:4d}  analysis {g if g is not None else '-':>4}  "
+                          + (f"({g - tr:+d})" if g is not None else ""))
+    return out
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -257,9 +308,13 @@ def main():
     b.add_argument("--corrections", nargs="*", default=CORRECTION_FILES)
     r = sub.add_parser("report")
     r.add_argument("-v", "--verbose", action="store_true")
+    m = sub.add_parser("markers")
+    m.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args()
     if a.cmd == "build":
         build(a.corrections)
+    elif a.cmd == "markers":
+        markers_report(verbose=a.verbose)
     else:
         report(verbose=a.verbose)
 
