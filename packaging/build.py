@@ -3,7 +3,8 @@
     .venv\\Scripts\\python packaging\\build.py [--no-build] [--installer]
 
 1. PyInstaller (packaging/autodj.spec) -> dist/AutoDJ/  (skipped with --no-build)
-2. dist/AutoDJ-<version>-win64.zip: the folder AutoDJ/ with AutoDJ.exe; unpack and run
+2. dist/AutoDJ-<version>-win64.zip: the folder AutoDJ/ with AutoDJ.exe and portable.txt
+   (portable: its data stays in AutoDJ/data); unpack and run
 3. with --installer: dist/AutoDJ-<version>-setup.exe via Inno Setup (packaging/autodj.iss)
 
 Prints the size and SHA-256 of each file, for the release notes.
@@ -38,13 +39,28 @@ def build():
                     "--workpath", str(ROOT / "build")], check=True, cwd=ROOT)
 
 
+PORTABLE_TXT = """\
+AutoDJ portable
+
+While this file is next to AutoDJ.exe, AutoDJ keeps everything it saves (the
+queue, settings, corrections, the analysis cache and the log files) in the
+folder "data" beside it, and nothing in your user profile. Move the whole
+AutoDJ folder and your data goes with it.
+
+Delete this file to keep the data in your user profile instead
+(%APPDATA%\\AutoDJ and %LOCALAPPDATA%\\AutoDJ), as the installed version does.
+"""
+
+
 def make_zip(ver: str) -> Path:
+    """The portable build: the app folder plus portable.txt (data stays in AutoDJ\\data)."""
     out = DIST / f"AutoDJ-{ver}-win64.zip"
     out.unlink(missing_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for f in sorted(APP.rglob("*")):
             if f.is_file():
                 z.write(f, Path("AutoDJ") / f.relative_to(APP))
+        z.writestr("AutoDJ/portable.txt", PORTABLE_TXT.replace("\n", "\r\n"))
     return out
 
 

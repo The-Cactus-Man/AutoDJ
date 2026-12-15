@@ -93,9 +93,17 @@ tests the zip and the installer in Windows Sandbox.
 
 On GitHub, `.github\workflows\build.yml` runs the checks on every push. Pushing a tag
 `vX.Y.Z` (matching `__version__` in `autodj\__init__.py`) builds everything and creates a
-draft release with the installer, the zip, the GPL sources and checksums. It keeps its
-queue, settings and corrections in `%APPDATA%\AutoDJ`, and the analysis cache and log file
-(`autodj.log`) in `%LOCALAPPDATA%\AutoDJ`. Help → Open log folder opens the latter.
+draft release with the installer, the zip, the GPL sources and checksums.
+
+Where the built app keeps its data:
+
+- **Zip (portable)**: everything (queue, settings, corrections, analysis cache, `autodj.log`)
+  goes in a `data` folder next to `AutoDJ.exe`, because the zip contains `portable.txt`.
+  Delete that file to use AppData instead. If the folder is not writable, AppData is used.
+- **Installer**: queue, settings and corrections in `%APPDATA%\AutoDJ`, the analysis cache
+  and log file in `%LOCALAPPDATA%\AutoDJ`.
+
+Help → Open log folder opens the folder with the log.
 
 ## How it works
 

@@ -37,9 +37,10 @@ def setup() -> None:
     except OSError:
         log.addHandler(logging.NullHandler())
         return
-    frozen = " (frozen)" if paths.FROZEN else ""
+    frozen = " (portable)" if paths.PORTABLE else " (frozen)" if paths.FROZEN else ""
     log.info("AutoDJ %s%s, Python %s, %s", __version__, frozen,
              platform.python_version(), platform.platform())
+    log.info("data: %s; cache and logs: %s", paths.DATA_DIR, paths.CACHE_ROOT)
 
 
 def info(msg: str) -> None:
@@ -57,6 +58,7 @@ def exception_text(t, v, tb) -> str:
 
 def report_header() -> str:
     """First lines of a copied error report."""
-    return (f"AutoDJ {__version__}{' (frozen)' if paths.FROZEN else ''}, "
+    kind = " (portable)" if paths.PORTABLE else " (frozen)" if paths.FROZEN else ""
+    return (f"AutoDJ {__version__}{kind}, "
             f"Python {platform.python_version()}, {platform.platform()}\n")
 
