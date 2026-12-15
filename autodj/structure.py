@@ -385,7 +385,8 @@ def phrase_grid(change, L: int = PHRASE_BARS, anchors=(), reset: float = PHRASE_
         s = score[prev_phase]                     # phase p-1 -> p
         back[b] = prev_phase
         best = int(score.argmax())
-        if w[b] >= jump_min and score[best] - reset > s[0]:   # re-phase: a new phrase starts here
+        # re-phase: a new phrase starts here (a hand-set start always may)
+        if (w[b] >= jump_min or b in forced) and score[best] - reset > s[0]:
             s = s.copy()
             s[0] = score[best] - reset
             back[b, 0] = best
