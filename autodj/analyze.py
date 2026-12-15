@@ -178,15 +178,23 @@ def analyze_file(path: str, cache: Path = DEFAULT_CACHE, force: bool = False,
     bars = stm.bars_from_beats(bf, d)
     bars["sync"] = stm.bar_sync(env, ofps, bf.times, bars["beat_index"])
     bar_seconds = 4 * grid.period
+    starts = np.asarray(bars["start"], float)
+
+    def corr_bar(v):
+        """A corrected time -> the nearest bar (bars follow the beat map); after the
+        last bar -> len(starts)."""
+        t = corrections.parse_time(v)
+        if t > starts[-1] + bar_seconds / 2:
+            return len(starts)
+        return int(np.argmin(np.abs(starts - t)))
+
+    fade = corr.get("fade_start")
     mk = stm.find_markers(bars, o, L, bar_seconds, duration,
-                          no_fade=corr.get("fade_start") == "none")
+                          no_fade=fade == "none",
+                          force_fade=corr_bar(fade) if fade not in (None, "none") else None)
     for name in ("mix_in", "bass_in", "bass_out", "mix_out"):
         if name in corr:
-            t = corrections.parse_time(corr[name])
-            starts = np.asarray(bars["start"], float)
-            bar = int(np.argmin(np.abs(starts - t)))       # bars follow the beat map
-            if t > starts[-1] + bar_seconds / 2:
-                bar = len(starts)
+            bar = corr_bar(corr[name])
             mk["markers"][name] = {
                 "bar": bar,
                 "time": round(float(starts[bar] if bar < len(starts) else starts[-1] + bar_seconds), 3),

@@ -16,7 +16,9 @@ Key: the file name (without folder). Every field is optional:
   "bass_in", "bass_out", "mix_in", "mix_out":
                      time as "m:ss.s" or seconds; snapped to the nearest bar
   "fade_start":      "none" = the track has no fade-out (the analysis found
-                     one that is not there; mix out is then found without it)
+                     one that is not there; mix out is then found without it),
+                     or a time = the fade-out starts at that bar (mix out and
+                     bass out are moved to it at the latest)
   "beat_at_snap":    true = move beat_at to the nearest clear onset (±40 ms),
                      used when the point was set with a click in the app
   "note":            free text

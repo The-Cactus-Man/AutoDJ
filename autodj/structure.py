@@ -335,7 +335,9 @@ def bar_sync(env: np.ndarray, fps: float, beat_times: np.ndarray, beat_index) ->
 
 
 def find_markers(bars: dict, phrase_offset: int, phrase_bars: int, bar_seconds: float,
-                 duration: float, no_fade: bool = False):
+                 duration: float, no_fade: bool = False, force_fade: int | None = None):
+    """no_fade: a correction says the track has no fade-out. force_fade: a
+    correction puts the fade-out start on this bar (mix out and bass out follow it)."""
     nb = len(bars["start"])
     bass = bars["bass_db"] - np.percentile(bars["bass_db"], 95)
     rms = bars["rms_db"] - np.percentile(bars["rms_db"], 95)
@@ -475,6 +477,8 @@ def find_markers(bars: dict, phrase_offset: int, phrase_bars: int, bar_seconds: 
         # the fade usually starts on a phrase start: move at most one bar back to it
         if not phrase_start[k] and k > 0 and phrase_start[k - 1]:
             fade_start = k - 1
+    if force_fade is not None:
+        fade_start = int(min(max(force_fade, 0), nb - 1))
     mix_out = min(last_rhythm, fade_start) if fade_start is not None else last_rhythm
     if bass_out is not None:
         mix_out = max(mix_out, min(bass_out, nb)) if fade_start is None else mix_out
@@ -494,6 +498,8 @@ def find_markers(bars: dict, phrase_offset: int, phrase_bars: int, bar_seconds: 
         "mix_out": marker(mix_out),
         "fade_start": marker(fade_start),
     }
+    if force_fade is not None:
+        markers["fade_start"]["manual"] = True
     return {
         "rhythm_in": int(rhythm_in),
         "markers": markers,

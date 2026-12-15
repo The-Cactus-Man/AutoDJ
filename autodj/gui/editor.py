@@ -810,9 +810,10 @@ class TrackEditor(QWidget):
             local[menu.addAction(f"{label} here   (bar {kb + 1})")] = ("mark", n, kb)
         menu.addSeparator()
         grid = {}
+        grid[menu.addAction(f"Fade-out starts here   (bar {kb + 1})")] = {"fade_start": ft(bars[kb])}
         if (a.get("markers") or {}).get("fade_start"):
             grid[menu.addAction("No fade-out — remove FADE")] = {"fade_start": "none"}
-            menu.addSeparator()
+        menu.addSeparator()
         grid[menu.addAction(f"Downbeat here   ({ft(t_beat)})")] = {"downbeat": ft(t_beat)}
         grid[menu.addAction(f"Beat here — shift the beat grid   ({ft(t)})")] = {
             "beat_at": ft(t), "beat_at_snap": True, "beat_shift": None}

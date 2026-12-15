@@ -50,7 +50,8 @@ MARKER_HELP = {
                 "bass swap is on the phrase start at or before this.",
     "mix_out": "OUT (grey) — mix out: where the track effectively ends. A hard cut "
                "happens on the phrase start at or before this.",
-    "fade_start": "FADE — where a fade-out starts. Not there? Right-click → No fade-out.",
+    "fade_start": "FADE — where a fade-out starts; mix out follows it. Wrong? Right-click → "
+                  "Fade-out starts here, or No fade-out.",
     "swap": "SWAP (yellow) — the planned bass swap: the outgoing bass goes out and the "
             "incoming bass comes in here, on a phrase start in both tracks.",
     "cut": "CUT (yellow) — the planned hard cut (the tempos are too far apart to mix).",
@@ -107,7 +108,7 @@ def draw_tags(p: QPainter, items, W, rows):
 CORR_LABELS = {"bpm": "tempo", "downbeat": "downbeat", "beat_at": "beat", "beat_at_snap": "beat (snapped)",
                "beat_shift": "beat shift", "phrase_bars": "phrase length",
                "phrase_offset_bars": "phrase start", "mix_in": "mix in", "bass_in": "bass in",
-               "bass_out": "bass out", "mix_out": "mix out", "fade_start": "no fade-out"}
+               "bass_out": "bass out", "mix_out": "mix out", "fade_start": "fade-out"}
 
 STATE_FILE = paths.STATE_FILE
 PLAYLIST_DIR = paths.PLAYLIST_DIR
@@ -1394,6 +1395,7 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         for field, label in MARK_FIELDS.items():
             acts[menu.addAction(f"{label} here   ({ft(t_bar)})")] = {field: ft(t_bar)}
+        acts[menu.addAction(f"Fade-out starts here   ({ft(t_bar)})")] = {"fade_start": ft(t_bar)}
         if (a.get("markers") or {}).get("fade_start"):
             acts[menu.addAction("No fade-out — remove FADE")] = {"fade_start": "none"}
         menu.addSeparator()
@@ -1585,9 +1587,8 @@ class MainWindow(QMainWindow):
             L, o = int(a.get("phrase_bars", 4)), int(a.get("phrase_offset_bars", 0))
             for k in names:
                 v = fields[k]
-                if k == "fade_start":
-                    if v == "none":
-                        mk["fade_start"] = None
+                if k == "fade_start" and v == "none":
+                    mk["fade_start"] = None
                 elif v is not None:              # a removal waits for the analysis
                     bar = int(np.argmin(np.abs(starts - corrections.parse_time(v))))
                     mk[k] = {"bar": bar, "time": round(float(starts[bar]), 3),
