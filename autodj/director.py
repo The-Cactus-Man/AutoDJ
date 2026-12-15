@@ -27,7 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .analyze import AUDIO_EXT, analyze_file
+from .analyze import AUDIO_EXT, analyze_file, prime
 from .decode import decode
 from .engine.core import Mixer, Track
 from .engine.dsp import MultibandCompressor
@@ -511,12 +511,22 @@ class Director:
                 pool.shutdown(wait=wait, cancel_futures=True)
 
     # ------------------------------------------------------------ corrections
+    def _repool(self):
+        if self.repool is None:
+            self.repool = ProcessPoolExecutor(max_workers=1)
+        return self.repool
+
+    def prepare(self, path):
+        """The editor opened a track: let the re-analysis process read it now, so the
+        first correction is quick too (the result is not used)."""
+        self._repool().submit(prime, path)
+
     def reanalyze(self, path, force: bool = False):
         """Re-analyse a track after a correction (in the analysis process).
         force: analyse again even if the cache is up to date (the Re-analyse menu)."""
-        if self.repool is None:
-            self.repool = ProcessPoolExecutor(max_workers=1)
-        f = self.repool.submit(analyze_file, path, force=force, png=False)
+        # keep: the re-analysis process remembers the track, so a correction only
+        # redoes what it affects (Re-analyse, force, starts from the file)
+        f = self._repool().submit(analyze_file, path, force=force, png=False, keep=not force)
         self.futures[path] = f
         self.reanalysis[path] = f
 

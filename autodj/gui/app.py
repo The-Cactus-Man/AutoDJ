@@ -1538,6 +1538,8 @@ class MainWindow(QMainWindow):
             from .editor import TrackEditor
             ed = self.editors[path] = TrackEditor(self, path)
             T.dark_title_bar(ed)
+            if self.s.dj is not None:
+                self.s.dj.prepare(path)      # makes the first correction quick
         ed.show()
         ed.raise_()
         ed.activateWindow()
