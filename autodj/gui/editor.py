@@ -892,8 +892,8 @@ class TrackEditor(QWidget):
         if (a.get("markers") or {}).get("fade_start"):
             grid[menu.addAction("No fade-out — remove FADE")] = {"fade_start": "none"}
         menu.addSeparator()
-        grid[menu.addAction(f"Downbeat here   ({ft(t_beat)})")] = {"downbeat": ft(t_beat)}
-        grid[menu.addAction(f"Beat here — shift the beat grid   ({ft(t)})")] = {
+        grid[menu.addAction(f"Downbeat here — this beat is the one   ({ft(t_beat)})")] = {"downbeat": ft(t_beat)}
+        grid[menu.addAction(f"Beat here — move the whole beat grid in time   ({ft(t)})")] = {
             "beat_at": ft(t), "beat_at_snap": True, "beat_shift": None}
         self.win._tempo_menu(menu, float(a["bpm"]), grid)
         corr = {k: v for k, v in corrections.for_file(self.path).items() if k != "note"}

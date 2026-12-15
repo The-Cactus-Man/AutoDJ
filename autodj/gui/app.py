@@ -1388,9 +1388,9 @@ class MainWindow(QMainWindow):
         acts = {}
         edit = menu.addAction("Open in editor …")
         menu.addSeparator()
-        acts[menu.addAction(f"Downbeat here   ({ft(t_beat)})")] = {"downbeat": ft(t_beat)}
+        acts[menu.addAction(f"Downbeat here — this beat is the one   ({ft(t_beat)})")] = {"downbeat": ft(t_beat)}
         if fine:
-            acts[menu.addAction(f"Beat here — shift the beat grid   ({ft(t)})")] = {
+            acts[menu.addAction(f"Beat here — move the whole beat grid in time   ({ft(t)})")] = {
                 "beat_at": ft(t), "beat_at_snap": True, "beat_shift": None}
         bar_s = float(a.get("bar_seconds") or 4 * tr.beat_period)
         acts[menu.addAction(f"Phrase starts here   (bar {bar + 1}, {L}-bar phrases)")] = {
