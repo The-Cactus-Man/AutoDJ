@@ -36,8 +36,8 @@ from . import theme as T
 from . import waveform as WF
 from .waveform import Wave, render, wave_job
 
-EDITABLE = {"mix_in": "Mix in", "bass_in": "Bass in", "bass_out": "Bass out", "mix_out": "Mix out"}
-LABELS = {"mix_in": "IN", "bass_in": "BASS IN", "bass_out": "BASS OUT", "mix_out": "OUT",
+EDITABLE = {"mix_in": "Start", "bass_in": "Bass in", "bass_out": "Bass out", "mix_out": "Mix out"}
+LABELS = {"mix_in": "START", "bass_in": "BASS IN", "bass_out": "BASS OUT", "mix_out": "OUT",
           "fade_start": "FADE"}
 PHRASE_LENGTHS = (4, 8, 16)
 AUDITION_BARS = 4          # Enter plays this many bars before and after a phrase start
@@ -125,6 +125,7 @@ class EditorView(QWidget):
     the view when clicked."""
 
     NAV_H, RULER_H, CHANGE_H = 26, 20, 34
+    EDGE_ZOOM = 48              # px: the wheel this near an edge zooms on that edge
 
     def __init__(self, ed: "TrackEditor"):
         super().__init__()
@@ -182,6 +183,12 @@ class EditorView(QWidget):
             self.t0 -= dy / 120 * 60 * self.spp
         else:
             x = ev.position().x()
+            # near an edge the zoom holds that edge: zooming in at the left edge
+            # stays at the track's start instead of drifting into it
+            if x < self.EDGE_ZOOM:
+                x = 0.0
+            elif x > self.width() - self.EDGE_ZOOM:
+                x = float(self.width())
             t = self.t_of(x)
             self.spp *= 0.8 ** (dy / 120)
             self.spp = max(0.0015, self.spp)

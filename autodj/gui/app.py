@@ -39,12 +39,13 @@ ZOOM_BEATS = 32               # master beats visible in the zoomed waveform
 STRIP_CHUNK = 48              # columns the waveform strip is extended by at a time
 EQ_MIN, EQ_MAX = -40.0, 6.0   # dB on the faders; below EQ_MIN = kill
 KILL_DB = -60.0
-MARKER_LABELS = {"mix_in": "IN", "bass_in": "BASS IN", "bass_out": "BASS OUT",
+MARKER_LABELS = {"mix_in": "START", "bass_in": "BASS IN", "bass_out": "BASS OUT",
                  "mix_out": "OUT", "fade_start": "FADE"}
-MARK_FIELDS = {"mix_in": "Mix in", "bass_in": "Bass in", "bass_out": "Bass out", "mix_out": "Mix out"}
+MARK_FIELDS = {"mix_in": "Start", "bass_in": "Bass in", "bass_out": "Bass out", "mix_out": "Mix out"}
 MARKER_HELP = {
-    "mix_in": "IN (green) — mix in: where the track's steady tempo starts. Mixed in, "
-              "the track starts here at the earliest.",
+    "mix_in": "START (green) — where the mix starts: as the incoming track it begins to be "
+              "heard here (mid and high only, its bass is held back until the swap). "
+              "Where the track's steady tempo starts.",
     "bass_in": "BASS IN (red) — where the bass comes in. As the incoming track, the bass "
                "swap is on the phrase start at or after this.",
     "bass_out": "BASS OUT (red, dashed) — where the bass leaves. As the outgoing track, the "
@@ -109,7 +110,7 @@ def draw_tags(p: QPainter, items, W, rows):
 CORR_LABELS = {"bpm": "tempo", "downbeat": "downbeat", "beat_at": "beat", "beat_at_snap": "beat (snapped)",
                "beat_shift": "beat shift", "phrase_bars": "phrase length",
                "phrase_offset_bars": "phrase start (old)", "phrase_starts": "phrase starts",
-               "mix_in": "mix in", "bass_in": "bass in",
+               "mix_in": "start", "bass_in": "bass in",
                "bass_out": "bass out", "mix_out": "mix out", "fade_start": "fade-out"}
 
 STATE_FILE = paths.STATE_FILE
