@@ -344,7 +344,7 @@ PHRASE_JUMP = 0.6      # the grid re-phases only on a bar with at least this muc
 
 def phrase_grid(change, L: int = PHRASE_BARS, anchors=(), reset: float = PHRASE_RESET,
                 floor: float = PHRASE_FLOOR, thresh: float = PHRASE_WEAK,
-                jump_min: float = PHRASE_JUMP) -> list[int]:
+                jump_min: float = PHRASE_JUMP, settle: bool = True, start: int = 0) -> list[int]:
     """Phrase starts (bars) for a track whose phrases may re-phase.
 
     Tracks often start with an odd intro, and a section in the middle may have
@@ -355,9 +355,12 @@ def phrase_grid(change, L: int = PHRASE_BARS, anchors=(), reset: float = PHRASE_
     the track's strong changes, the 90th percentile), and happens only on a bar
     that changes (where the new section starts). anchors: bars that are
     phrase starts (corrections). change: per bar, as bar_w / bars["change"].
+    start: the bar where the music starts (no grid of its own before it).
+    After a re-phasing the new phase must last a whole phrase before the next
+    (Body Rock: strong changes on bars 7 and 16 are not two odd sections).
     Measured against Cactus's corrections (tools/phrase_eval.py, 91 tracks): bass
-    in on a phrase start 24 -> 32 of 43, bass out 14 -> 27 of 48 (28 -> 37 within
-    a bar), his phrase starts 9 -> 15 of 20, about one re-phasing per track."""
+    in on a phrase start 24 -> 31 of 43, bass out 14 -> 27 of 48 (28 -> 37 within
+    a bar), his phrase starts 9 -> 16 of 20, about one re-phasing per track."""
     w = np.asarray(change, float)
     nb = len(w)
     if nb == 0:
@@ -369,6 +372,10 @@ def phrase_grid(change, L: int = PHRASE_BARS, anchors=(), reset: float = PHRASE_
     # weak changes count for nothing: many of them (a repeating pattern) would
     # otherwise outweigh the one change where the track really starts
     w = np.maximum(w - thresh, 0.0)
+    # before the music starts (mix in / rhythm) the grid means nothing: changes
+    # there count for nothing and it does not re-phase there; it runs back
+    # from the phrases after it (Channel X: the strongest change is in the intro)
+    w[:max(0, int(start))] = 0.0
     gain = np.full(L, -PHRASE_OFF)
     gain[0] = 1.0
     gain[4:L:4] = 0.2
@@ -376,28 +383,47 @@ def phrase_grid(change, L: int = PHRASE_BARS, anchors=(), reset: float = PHRASE_
         gain[L // 2] = 0.5
     forced = {int(b) for b in anchors if 0 <= b < nb}
     neg = -1e18
-    score = gain * w[0]
+    # state = (settled, phase): after a re-phase the new phrase must run a whole
+    # phrase before the grid may re-phase again (two strong changes 9 bars apart
+    # are not two odd sections); a hand-set start may always re-phase
+    ph = np.arange(L)
+    score = np.full((2, L), neg)
+    score[0 if settle else 1] = gain * w[0]          # any starting phase (odd intros)
     if 0 in forced:
-        score = np.where(np.arange(L) == 0, score, neg)
-    back = np.zeros((nb, L), np.int32)
-    prev_phase = (np.arange(L) - 1) % L
+        score[:, 1:] = neg
+    back = np.zeros((nb, 2, L, 2), np.int32)         # previous (settled, phase)
+    prev_p = (ph - 1) % L
     for b in range(1, nb):
-        s = score[prev_phase]                     # phase p-1 -> p
-        back[b] = prev_phase
-        best = int(score.argmax())
-        # re-phase: a new phrase starts here (a hand-set start always may)
-        if (w[b] >= jump_min or b in forced) and score[best] - reset > s[0]:
-            s = s.copy()
-            s[0] = score[best] - reset
-            back[b, 0] = best
-        score = s + gain * w[b]
+        new = np.full((2, L), neg)
+        bk = np.zeros((2, L, 2), np.int32)
+        # phase p-1 -> p; reaching phase 0 completes a phrase: settled
+        new[1] = score[1, prev_p]
+        bk[1, :, 0], bk[1, :, 1] = 1, prev_p
+        new[0] = score[0, prev_p]
+        bk[0, :, 0], bk[0, :, 1] = 0, prev_p
+        if score[0, L - 1] > new[1, 0]:
+            new[1, 0] = score[0, L - 1]
+            bk[1, 0] = (0, L - 1)
+        new[0, 0] = neg
+        # re-phase: a new phrase starts here (fresh)
+        if w[b] >= jump_min or b in forced:
+            src = score if b in forced else score[1:2]
+            k = int(np.argmax(src))
+            si, pi = divmod(k, L)
+            si = si if b in forced else 1
+            cand = src.flat[k] - reset
+            if cand > max(new[0, 0], new[1, 0]):
+                new[0, 0] = cand
+                bk[0, 0] = (si, pi)
+        score = new + gain * w[b]
+        back[b] = bk
         if b in forced:
-            score = np.where(np.arange(L) == 0, score, neg)
-    p = int(score.argmax())
+            score[:, 1:] = neg
+    si, p = divmod(int(np.argmax(score)), L)
     phases = np.zeros(nb, int)
     for b in range(nb - 1, -1, -1):
         phases[b] = p
-        p = back[b, p]
+        si, p = back[b, si, p]
     out = [b for b in range(nb) if phases[b] == 0]
     if (phases[-1] + 1) % L == 0:
         out.append(nb)                           # the track ends on a phrase boundary

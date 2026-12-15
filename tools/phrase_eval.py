@@ -227,7 +227,9 @@ def app_rule(t):
         cand = [b for b in range(o, max(o + 1, len(change) // 2), m) if b < len(change)]
         if cand:
             anchors = [max(cand, key=lambda b: (change[b], -b))]
-    return L, stm.phrase_grid(change, L, anchors)
+    r = t["result"]
+    start = min((r["markers"].get("mix_in") or {}).get("bar", 0), r.get("rhythm_in", 0))
+    return L, stm.phrase_grid(change, L, anchors, start=start)
 
 
 def report(verbose=False):

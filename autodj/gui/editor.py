@@ -702,7 +702,8 @@ class TrackEditor(QWidget):
             st = [int(b) for b in a["phrase_starts"]]
         else:
             from ..structure import phrase_grid
-            st = phrase_grid(self.change(), self.L, self.anchors) if len(self.change()) else [0]
+            st = phrase_grid(self.change(), self.L, self.anchors,
+                             start=int(a.get("phrase_from", 0))) if len(self.change()) else [0]
         first, last = st[0], st[-1]
         before = list(range(first - self.L * (first // self.L), first, self.L))
         after = list(range(last + self.L, nb + 1, self.L))

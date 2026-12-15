@@ -21,7 +21,7 @@ import numpy as np
 
 from . import corrections, paths
 
-ANALYSIS_VERSION = 47
+ANALYSIS_VERSION = 48
 ANALYSIS_SR = 22050
 AUDIO_EXT = {".flac", ".mp3", ".ogg", ".oga", ".wav", ".m4a", ".mp4", ".aac", ".aiff", ".aif", ".opus", ".wma"}
 DEFAULT_CACHE = paths.CACHE_DIR
@@ -252,21 +252,30 @@ def analyze_file(path: str, cache: Path = DEFAULT_CACHE, force: bool = False,
         b = stm.legacy_phrase_anchor(change, corr["phrase_offset_bars"],
                                      int(corr.get("phrase_bars", L_old)))
         anchors = [b] if b is not None else []
-    p_starts = stm.phrase_grid(change, L, anchors)
-    o = p_starts[0] % L if p_starts else 0
     fade = corr.get("fade_start")
-    mk = stm.find_markers(bars, p_starts, L, bar_seconds, duration,
-                          no_fade=fade == "none",
-                          force_fade=corr_bar(fade) if fade not in (None, "none") else None)
-    for name in ("mix_in", "bass_in", "bass_out", "mix_out"):
-        if name in corr:
-            bar = corr_bar(corr[name])
-            mk["markers"][name] = {
-                "bar": bar,
-                "time": round(float(starts[bar] if bar < len(starts) else starts[-1] + bar_seconds), 3),
-                "phrase_start": bar in p_starts,
-                "manual": True,
-            }
+
+    def markers(p_starts):
+        mk = stm.find_markers(bars, p_starts, L, bar_seconds, duration,
+                              no_fade=fade == "none",
+                              force_fade=corr_bar(fade) if fade not in (None, "none") else None)
+        for name in ("mix_in", "bass_in", "bass_out", "mix_out"):
+            if name in corr:
+                bar = corr_bar(corr[name])
+                mk["markers"][name] = {
+                    "bar": bar,
+                    "time": round(float(starts[bar] if bar < len(starts) else starts[-1] + bar_seconds), 3),
+                    "phrase_start": bar in p_starts,
+                    "manual": True,
+                }
+        return mk
+
+    # two passes: where the music starts (mix in, rhythm) needs a phrase grid,
+    # and the grid has none of its own before the music starts
+    mk = markers(stm.phrase_grid(change, L, anchors))
+    music_from = min((mk["markers"].get("mix_in") or {}).get("bar", 0), mk["rhythm_in"])
+    p_starts = stm.phrase_grid(change, L, anchors, start=music_from)
+    o = p_starts[0] % L if p_starts else 0
+    mk = markers(p_starts)
 
     # first_beat is the straight grid's first beat; the engine applies the
     # beat map itself (Track.beat_to_sample)
@@ -289,6 +298,7 @@ def analyze_file(path: str, cache: Path = DEFAULT_CACHE, force: bool = False,
         "phrase_offset_bars": o,      # the first phrase start mod L (the grid may re-phase)
         "phrase_starts": p_starts,    # the bars where a phrase starts
         "phrase_anchors": anchors,    # of them, set by corrections
+        "phrase_from": music_from,    # the grid's own start (it runs back before it)
         "grid_confidence": round(grid.confidence, 3),
         "downbeat_confidence": round(db_conf, 3),
         "phrase_confidence": round(ph_conf, 3),
