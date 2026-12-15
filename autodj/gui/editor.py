@@ -680,8 +680,9 @@ class TrackEditor(QWidget):
         if self.L != int(a.get("phrase_bars", 8)):
             out["phrase_bars"] = self.L
         if self.anchors_changed():
+            # none left: the correction is removed (None)
             out["phrase_starts"] = [corrections.fmt_time(starts[b]) for b in self.anchors
-                                    if b < len(starts)]
+                                    if b < len(starts)] or None
             out["phrase_offset_bars"] = None       # the older form is replaced
         for n in EDITABLE:
             if self.is_changed(n) and self.marks[n] is not None and self.marks[n] < len(starts):
@@ -877,6 +878,11 @@ class TrackEditor(QWidget):
         menu.addSeparator()
         local = {}
         local[menu.addAction(f"Phrase starts here   (bar {kb + 1})")] = ("phrase", kb)
+        # a hand-set phrase start near the click (within two bars)
+        near = [b for b in self.anchors if abs(b - kb) <= 2]
+        if near:
+            b = min(near, key=lambda b: abs(b - kb))
+            local[menu.addAction(f"Remove the phrase start set by hand   (bar {b + 1})")] = ("unphrase", b)
         for n, label in EDITABLE.items():
             local[menu.addAction(f"{label} here   (bar {kb + 1})")] = ("mark", n, kb)
         menu.addSeparator()
@@ -906,6 +912,11 @@ class TrackEditor(QWidget):
             act = local[chosen]
             if act[0] == "phrase":
                 self.set_phrase_start(act[1])
+            elif act[0] == "unphrase":
+                self.anchors = [b for b in self.anchors if b != act[1]]
+                self._update_starts()
+                self.focus_bar = self.nearest_phrase(act[1])
+                self._refresh()
             else:
                 self.marks[act[1]] = act[2]
                 self._refresh()
