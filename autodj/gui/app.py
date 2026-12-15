@@ -1613,6 +1613,8 @@ class MainWindow(QMainWindow):
         from PySide6.QtWidgets import QMessageBox
         if self._error_box is not None and self._error_box.isVisible():
             return
+        if getattr(self, "_closing", False):  # a dialog now would keep the app alive
+            return
         box = QMessageBox(QMessageBox.Warning, "AutoDJ", "Something went wrong.", parent=self)
         box.setInformativeText("AutoDJ keeps running, but if things behave oddly, save the "
                                "playlist and restart. The details are in the log file.")
@@ -1991,6 +1993,9 @@ class MainWindow(QMainWindow):
                 ev.ignore()
                 return
         self.save_state()
+        self._closing = True
+        self.tick_timer.stop()              # nothing may poll the pools once they are shut down
+        self.frame_timer.stop()
         if self.s.player:
             self.s.player.stop()
         if self.s.dj:

@@ -594,6 +594,8 @@ class Director:
         f = self.futures.get(path)
         if f is None:
             return "–", None
+        if f.cancelled():                 # the pool was shut down (quitting, new queue)
+            return "–", None
         if f.done():
             if f.exception() is not None:
                 return "error", None
