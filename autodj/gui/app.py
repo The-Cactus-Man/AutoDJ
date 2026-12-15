@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFile
 
 from .. import SOURCE_URL, __version__, applog, corrections, paths
 from ..director import AUDIO_EXT, Director
+from ..engine.transition import phrase_test
 from ..live import AudioDeviceError, LivePlayer
 from . import theme as T
 from . import waveform as WF
@@ -107,7 +108,8 @@ def draw_tags(p: QPainter, items, W, rows):
         p.drawText(r, Qt.AlignCenter, text)
 CORR_LABELS = {"bpm": "tempo", "downbeat": "downbeat", "beat_at": "beat", "beat_at_snap": "beat (snapped)",
                "beat_shift": "beat shift", "phrase_bars": "phrase length",
-               "phrase_offset_bars": "phrase start", "mix_in": "mix in", "bass_in": "bass in",
+               "phrase_offset_bars": "phrase start (old)", "phrase_starts": "phrase starts",
+               "mix_in": "mix in", "bass_in": "bass in",
                "bass_out": "bass out", "mix_out": "mix out", "fade_start": "fade-out"}
 
 STATE_FILE = paths.STATE_FILE
@@ -322,7 +324,7 @@ class ZoomView(MarkerTips, QWidget):
                 p.fillRect(QRectF(0, 0, W / 2, H), QColor(8, 7, 10, 125))   # what has been heard
             # beat grid
             a = tr.analysis
-            L, off = a.get("phrase_bars", 4), a.get("phrase_offset_bars", 0)
+            is_phrase = phrase_test(tr)
             tb0, tb1 = float(d.track_beat_at(m0)), float(d.track_beat_at(m1))
             k0, k1 = int(np.ceil(min(tb0, tb1))), int(np.floor(max(tb0, tb1)))
             step = 1 if d.ratio <= 1 else 2
@@ -331,7 +333,7 @@ class ZoomView(MarkerTips, QWidget):
                 x = float(x_of(d.master_beat_of(k)))
                 rel = k - tr.downbeat_beat
                 if rel % 4 == 0:
-                    if (rel // 4 - off) % L == 0:
+                    if is_phrase(rel // 4):
                         bone.setAlpha(150)
                         p.setPen(QPen(bone, 1.6))
                     else:
@@ -1390,8 +1392,11 @@ class MainWindow(QMainWindow):
         if fine:
             acts[menu.addAction(f"Beat here — shift the beat grid   ({ft(t)})")] = {
                 "beat_at": ft(t), "beat_at_snap": True, "beat_shift": None}
+        bar_s = float(a.get("bar_seconds") or 4 * tr.beat_period)
         acts[menu.addAction(f"Phrase starts here   (bar {bar + 1}, {L}-bar phrases)")] = {
-            "phrase_offset_bars": bar % L}
+            "phrase_starts": corrections.with_phrase_start(
+                corrections.for_file(tr.path).get("phrase_starts"), t_bar, (L - 0.5) * bar_s),
+            "phrase_offset_bars": None}
         menu.addSeparator()
         for field, label in MARK_FIELDS.items():
             acts[menu.addAction(f"{label} here   ({ft(t_bar)})")] = {field: ft(t_bar)}
@@ -1586,7 +1591,7 @@ class MainWindow(QMainWindow):
                 continue
             mk = dict(a.get("markers") or {})
             starts = np.asarray(a["bars"]["start"], float)
-            L, o = int(a.get("phrase_bars", 4)), int(a.get("phrase_offset_bars", 0))
+            is_phrase = phrase_test(tr)
             for k in names:
                 v = fields[k]
                 if k == "fade_start" and v == "none":
@@ -1594,7 +1599,7 @@ class MainWindow(QMainWindow):
                 elif v is not None:              # a removal waits for the analysis
                     bar = int(np.argmin(np.abs(starts - corrections.parse_time(v))))
                     mk[k] = {"bar": bar, "time": round(float(starts[bar]), 3),
-                             "phrase_start": (bar - o) % L == 0, "manual": True, "pending": True}
+                             "phrase_start": is_phrase(bar), "manual": True, "pending": True}
             tr.analysis = {**a, "markers": mk}   # a new dict: the shared analysis is not changed
 
     def _append_log(self, msg):

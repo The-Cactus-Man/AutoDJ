@@ -2,8 +2,10 @@
 
 Built around the phrases, since the bass swap lands on a phrase boundary:
 the whole track with numbered bars and phrase boundaries, how strongly each bar
-starts something new (the analysis's evidence), the phrase alternatives with
-their scores, and where bass in/out sit against the phrases.
+starts something new (the analysis's evidence), where the phrase grid
+re-phases (an odd-length section before it), and where bass in/out sit
+against the phrases. "Phrase starts here" fixes a phrase start; the grid
+follows it and may still re-phase elsewhere.
 
 Mouse: left-click plays from there (the set must be stopped), right-click
 opens a menu to put a phrase start, downbeat, beat or marker there. Everything
@@ -29,6 +31,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMenu, QMessageBox, QPushBut
 
 from .. import corrections
 from ..engine.core import Track
+from ..engine.transition import BASS_OUT_SLACK
 from . import theme as T
 from . import waveform as WF
 from .waveform import Wave, render, wave_job
@@ -279,7 +282,7 @@ class EditorView(QWidget):
             return
         bars = np.asarray(a["bars"]["start"], float)
         bar_s = float(a["bar_seconds"])
-        L, o = ed.L, ed.o
+        L = ed.L
         wr = self.wave_rect()
         top, wb = wr.top(), wr.bottom()
         x_of = self.x_of
@@ -303,7 +306,7 @@ class EditorView(QWidget):
         # phrase blocks: every other phrase slightly lighter
         vis = np.nonzero((bars + bar_s >= self.t0) & (bars <= self.t_of(W)))[0]
         for k in vis:
-            if ((k - o) // L) % 2 == 0:
+            if ed.phrase_no(k) % 2 == 0:
                 x0, x1 = x_of(bars[k]), x_of(bars[k] + bar_s)
                 p.fillRect(QRectF(x0, top, x1 - x0, wb - top + self.CHANGE_H), QColor(255, 250, 240, 9))
 
@@ -335,7 +338,7 @@ class EditorView(QWidget):
         last_label = -1e9
         for k in vis:
             x = x_of(bars[k])
-            phrase = (k - o) % L == 0
+            phrase = ed.is_start(k)
             if phrase:
                 bone.setAlpha(170 if px_per_phrase > 14 else 80)
                 p.setPen(QPen(bone, 1.6 if px_per_phrase > 14 else 1.0))
@@ -358,12 +361,20 @@ class EditorView(QWidget):
                 x0 = x_of(bars[k]) + 1
                 w = max(1.5, min(px_per_bar - 2, 10))
                 h = ch_h * float(np.sqrt(ch[k]))
-                on = (k - o) % L == 0
+                on = ed.is_start(k)
                 p.fillRect(QRectF(x0, cy + ch_h - h, w, h),
                            T.qc(T.SIGNAL if on else T.DIM, 220 if on else 120))
 
-        # markers
+        # where the phrase grid re-phases (an odd-length section before it)
         p.setFont(self.f_tag)
+        for k in ed.rephasings():
+            if k < len(bars):
+                x = x_of(bars[k])
+                if -60 <= x <= W + 10:
+                    shift = (k - ed.prev_start(k - 1)) % L
+                    self._tag(p, x, wb - 19, f"GRID {shift:+d}", T.BG2, T.SIGNAL)
+
+        # markers
         names = list((a.get("markers") or {}).keys())
         for name in names + [n for n in ed.marks if n not in names]:
             bar = ed.marks.get(name) if name in EDITABLE else (a["markers"].get(name) or {}).get("bar")
@@ -383,8 +394,8 @@ class EditorView(QWidget):
             y = top + 4 + 18 * (list(LABELS).index(name) % 2 if name in LABELS else 0)
             self._tag(p, x, y, label, col)
             if name in ("bass_in", "bass_out"):
-                off = (bar - o) % L
-                if off:
+                off = bar - ed.prev_start(bar)
+                if off and not (name == "bass_out" and ed.is_start(bar + BASS_OUT_SLACK)):
                     self._tag(p, x, y + 18, f"+{off} BAR{'S' if off > 1 else ''}", T.BG2, T.SIGNAL)
 
         # hover: the bar the mouse is over
@@ -429,7 +440,9 @@ class TrackEditor(QWidget):
         self.audio = None             # decoded at the engine's rate, for listening
         self._wave_job = None
         self._decoding = False
-        self.L, self.o = 4, 0         # phrase length and start (pending)
+        self.L = 8                    # phrase length (pending)
+        self.anchors = []             # phrase starts set by hand, bars (pending)
+        self.starts = []              # all phrase starts, bars, 0..n_bars
         self.marks = {}               # name -> bar (pending)
         self.focus_bar = None         # phrase start that Enter plays across
         self.last_t = 0.0
@@ -625,7 +638,9 @@ class TrackEditor(QWidget):
         self.tr = Track(name=Path(self.path).name, audio=np.zeros((0, 2), np.float32), sr=sr,
                         bpm=a["bpm"], first_beat=a["first_beat"], beat_period=a["beat_period"],
                         downbeat_beat=a["downbeat_beat"], analysis=a, path=self.path)
-        self.L, self.o = int(a.get("phrase_bars", 4)), int(a.get("phrase_offset_bars", 0))
+        self.L = int(a.get("phrase_bars", 8))
+        self.anchors = sorted(int(b) for b in a.get("phrase_anchors", []))
+        self._update_starts()
         self.marks = {n: (a["markers"].get(n) or {}).get("bar") for n in EDITABLE}
         if first:
             # first load: the whole track (the editor is mostly used for the beat
@@ -661,29 +676,61 @@ class TrackEditor(QWidget):
         if a is None:
             return {}
         out = {}
-        if self.L != int(a.get("phrase_bars", 4)):
-            out["phrase_bars"] = self.L
-        if self.L != int(a.get("phrase_bars", 4)) or self.o != int(a.get("phrase_offset_bars", 0)):
-            out["phrase_offset_bars"] = self.o
         starts = a["bars"]["start"]
+        if self.L != int(a.get("phrase_bars", 8)):
+            out["phrase_bars"] = self.L
+        if self.anchors_changed():
+            out["phrase_starts"] = [corrections.fmt_time(starts[b]) for b in self.anchors
+                                    if b < len(starts)]
+            out["phrase_offset_bars"] = None       # the older form is replaced
         for n in EDITABLE:
             if self.is_changed(n) and self.marks[n] is not None and self.marks[n] < len(starts):
                 out[n] = corrections.fmt_time(starts[self.marks[n]])
         return out
 
-    def nearest_phrase(self, bar) -> int:
-        b = self.o + self.L * round((bar - self.o) / self.L)
-        return b + self.L if b < 0 else b
+    def anchors_changed(self) -> bool:
+        return self.anchors != sorted(int(b) for b in (self.a or {}).get("phrase_anchors", []))
 
-    def phrase_scores(self, L=None):
-        """Score for each phrase start 0..L-1: the share of the change strength
-        that falls on the phrase boundaries (1 = all of it)."""
-        L = L or self.L
-        ch = self.change()
-        if not len(ch):
-            return None
-        s = np.array([ch[k::L].sum() for k in range(L)])
-        return s / (s.max() + 1e-9)
+    def _update_starts(self):
+        """All phrase starts: the analysis's, or the grid recomputed (as the
+        analysis does) when the length or the hand-set starts are changed here."""
+        a = self.a
+        nb = len(a["bars"]["start"])
+        if self.L == int(a.get("phrase_bars", 8)) and not self.anchors_changed() \
+                and a.get("phrase_starts"):
+            st = [int(b) for b in a["phrase_starts"]]
+        else:
+            from ..structure import phrase_grid
+            st = phrase_grid(self.change(), self.L, self.anchors) if len(self.change()) else [0]
+        first, last = st[0], st[-1]
+        before = list(range(first - self.L * (first // self.L), first, self.L))
+        after = list(range(last + self.L, nb + 1, self.L))
+        self.starts = before + st + after
+        self._start_set = set(self.starts)
+
+    def is_start(self, bar) -> bool:
+        return bar in self._start_set
+
+    def phrase_no(self, bar) -> int:
+        """Index of the phrase that bar is in."""
+        import bisect
+        return bisect.bisect_right(self.starts, bar) - 1
+
+    def prev_start(self, bar) -> int:
+        i = self.phrase_no(bar)
+        return self.starts[i] if i >= 0 else self.starts[0]
+
+    def next_start(self, bar) -> int:
+        import bisect
+        i = bisect.bisect_left(self.starts, bar)
+        return self.starts[i] if i < len(self.starts) else self.starts[-1] + self.L
+
+    def nearest_phrase(self, bar) -> int:
+        return min(self.starts, key=lambda b: (abs(b - bar), b)) if self.starts else 0
+
+    def rephasings(self) -> list[int]:
+        """Phrase starts where the grid re-phases (not a phrase length after the previous)."""
+        return [b for a_, b in zip(self.starts, self.starts[1:]) if b - a_ != self.L]
 
     # ---------------------------------------------------------------- panel
     def _refresh(self):
@@ -700,29 +747,36 @@ class TrackEditor(QWidget):
             f"{a['bpm']:.2f} BPM · {key} · {fmt(a['duration'])}</span>")
         for n, b in self.len_btns.items():
             b.setChecked(n == self.L)
-        orig = int(a.get("phrase_offset_bars", 0)), int(a.get("phrase_bars", 4))
-        self.start_lab.setText(f"starts on bar {self.o + 1}" +
-                               ("" if (self.o, self.L) == orig else "  •"))
+        fb = self.focus_bar if self.focus_bar is not None else (self.starts[0] if self.starts else 0)
+        self.start_lab.setText(f"phrase start bar {fb + 1}" +
+                               ("  •" if self.anchors_changed() else
+                                "  *" if fb in self.anchors else ""))
         for b in self.alt_btns:
             b.deleteLater()
         self.alt_btns = []
-        sc = self.phrase_scores()
-        if sc is not None:
-            order = np.argsort(-sc)[:4]
-            for k in order:
-                bar_txt = "█" * int(round(sc[k] * 10))
-                b = QPushButton(f"bar {k + 1:<3d} {bar_txt:<10s} {sc[k]:.2f}")
+        rp = self.rephasings()
+        if rp:
+            lab = QLabel("The grid shifts (an odd-length section ends) at:")
+            lab.setObjectName("Dim")
+            lab.setWordWrap(True)
+            self.alt_box.addWidget(lab)
+            self.alt_btns.append(lab)
+            for k in rp[:6]:
+                shift = (k - self.prev_start(k - 1)) % self.L
+                b = QPushButton(f"bar {k + 1:<4d} {fmt(self.a['bars']['start'][k])}   "
+                                f"shift {shift:+d} bar{'s' if abs(shift) != 1 else ''}")
                 b.setObjectName("Ghost")
                 b.setMinimumHeight(24)
                 b.setFont(T.font("mono", 11))
-                b.setStyleSheet("text-align: left;" + (f"color: {T.SIGNAL};" if k == self.o else ""))
-                b.setToolTip("Share of the bar changes that land on the phrase starts with this start")
-                b.clicked.connect(lambda _=False, k=int(k): self.set_offset(k))
+                b.setStyleSheet("text-align: left;" + f"color: {T.SIGNAL if k == self.focus_bar else T.TEXT};")
+                b.setToolTip("The phrase grid re-phases here (an odd-length section before it). "
+                             "Click to listen across it.")
+                b.clicked.connect(lambda _=False, k=int(k): self.audition(k))
                 b.setFocusPolicy(Qt.NoFocus)
                 self.alt_box.addWidget(b)
                 self.alt_btns.append(b)
         else:
-            lab = QLabel("Re-analyse the track to see the phrase alternatives.")
+            lab = QLabel("One phrase grid through the whole track.")
             lab.setObjectName("Dim")
             lab.setWordWrap(True)
             self.alt_box.addWidget(lab)
@@ -733,12 +787,15 @@ class TrackEditor(QWidget):
             if bar is None:
                 lines.append(f"{EDITABLE[n]}: <span style='color:{T.FAINT}'>none</span>")
                 continue
-            off = (bar - self.o) % self.L
+            off = bar - self.prev_start(bar)
             if off == 0:
                 where = f"<span style='color:{T.OK}'>on a phrase start</span>"
+            elif n == "bass_out" and self.is_start(bar + BASS_OUT_SLACK):
+                where = (f"<span style='color:{T.OK}'>a bar before a phrase start</span>"
+                         f" · swaps on bar {bar + BASS_OUT_SLACK + 1}")
             else:
                 # the mix puts the swap on a phrase start: A's before bass out, B's after bass in
-                swap = bar - off if n == "bass_out" else bar - off + self.L
+                swap = bar - off if n == "bass_out" else self.next_start(bar)
                 where = (f"<span style='color:{T.SIGNAL}'>{off} bar{'s' if off > 1 else ''} after a "
                          f"phrase start</span> · swaps on bar {swap + 1}")
             lines.append(f"{EDITABLE[n]}: bar {bar + 1} — {where}")
@@ -756,23 +813,30 @@ class TrackEditor(QWidget):
         if self.a is None:
             return
         self.L = n
-        self.o %= n
+        self._update_starts()
         if self.focus_bar is not None:
             self.focus_bar = self.nearest_phrase(self.focus_bar)
         self._refresh()
 
-    def set_offset(self, k):
+    def set_phrase_start(self, bar):
+        """A phrase starts on this bar for sure; hand-set starts within a phrase of it
+        are replaced. The grid follows (and may still re-phase elsewhere)."""
         if self.a is None:
             return
-        self.o = int(k) % self.L
-        if self.focus_bar is not None:
-            self.focus_bar = self.nearest_phrase(self.focus_bar)
+        bar = int(max(0, bar))
+        self.anchors = sorted([b for b in self.anchors if abs(b - bar) >= self.L] + [bar])
+        self._update_starts()
+        self.focus_bar = bar
         self._refresh()
 
     def shift_phrase(self, d):
+        """Move the phrase start you work on (the triangle) one bar."""
         if self.a is None:
             return
-        self.set_offset(self.o + d)       # also moves focus_bar to the new phrase start
+        fb = self.focus_bar if self.focus_bar is not None else self.nearest_phrase(
+            int(np.argmin(np.abs(np.asarray(self.a["bars"]["start"]) - self.last_t))))
+        self.anchors = [b for b in self.anchors if b != fb]
+        self.set_phrase_start(fb + d)
 
     def revert(self):
         if self.a is not None:
@@ -834,8 +898,7 @@ class TrackEditor(QWidget):
         if chosen in local:
             act = local[chosen]
             if act[0] == "phrase":
-                self.focus_bar = act[1]
-                self.set_offset(act[1] % self.L)
+                self.set_phrase_start(act[1])
             else:
                 self.marks[act[1]] = act[2]
                 self._refresh()
@@ -871,7 +934,7 @@ class TrackEditor(QWidget):
             return None, None
         bars = np.asarray(self.a["bars"]["start"], float)
         k = np.arange(len(bars))
-        return (bars * self.preview.sr).astype(np.int64), (k - self.o) % self.L == 0
+        return (bars * self.preview.sr).astype(np.int64), np.isin(k, self.starts)
 
     def _play(self, t0, t1):
         if not self._can_play():

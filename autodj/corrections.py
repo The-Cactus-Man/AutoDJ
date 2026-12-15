@@ -12,7 +12,11 @@ Key: the file name (without folder). Every field is optional:
   "downbeat":        time of any downbeat, "m:ss.s" or seconds
                      (absolute time, so the correction holds if the automation changes)
   "phrase_bars":     4, 8 or 16
-  "phrase_offset_bars": bar of the first phrase
+  "phrase_starts":   ["m:ss.s", ...] bars where a phrase starts for sure (snapped
+                     to the nearest bar); the phrase grid follows them and may
+                     still re-phase elsewhere where the track does
+  "phrase_offset_bars": older form: the main phrase starts on a bar with this
+                     offset (mod the phrase length); used when phrase_starts is absent
   "bass_in", "bass_out", "mix_in", "mix_out":
                      time as "m:ss.s" or seconds; snapped to the nearest bar
   "fade_start":      "none" = the track has no fade-out (the analysis found
@@ -46,6 +50,13 @@ def load_all(path: Path = CORRECTIONS_FILE) -> dict:
 
 def for_file(audio_path: str, path: Path = CORRECTIONS_FILE) -> dict:
     return load_all(path).get(Path(audio_path).name, {})
+
+
+def with_phrase_start(existing, t: float, window_s: float) -> list[str]:
+    """phrase_starts with a new start at time t; earlier starts closer than
+    window_s (less than a phrase) are replaced by it."""
+    out = [v for v in (existing or []) if abs(parse_time(v) - t) >= window_s]
+    return sorted(out + [fmt_time(t)], key=parse_time)
 
 
 def parse_time(v) -> float:

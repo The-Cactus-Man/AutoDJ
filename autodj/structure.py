@@ -334,9 +334,88 @@ def bar_sync(env: np.ndarray, fps: float, beat_times: np.ndarray, beat_index) ->
     return np.array(out)
 
 
-def find_markers(bars: dict, phrase_offset: int, phrase_bars: int, bar_seconds: float,
+PHRASE_BARS = 8        # phrase length unless corrected (Cactus's corrections: never 4)
+PHRASE_RESET = 2.0     # cost of re-phasing the phrase grid, in units of a strong change
+PHRASE_OFF = 0.15      # cost of a change off the phrase grid (per unit of change)
+PHRASE_FLOOR = 0.2     # a strong change is at least this share of the track's strongest
+PHRASE_WEAK = 0.2      # changes below this (in units of a strong change) count for nothing
+PHRASE_JUMP = 0.6      # the grid re-phases only on a bar with at least this much change
+
+
+def phrase_grid(change, L: int = PHRASE_BARS, anchors=(), reset: float = PHRASE_RESET,
+                floor: float = PHRASE_FLOOR, thresh: float = PHRASE_WEAK,
+                jump_min: float = PHRASE_JUMP) -> list[int]:
+    """Phrase starts (bars) for a track whose phrases may re-phase.
+
+    Tracks often start with an odd intro, and a section in the middle may have
+    an odd length, so that the main phrase moves to another place in the grid.
+    The phase counts up one per bar (Viterbi): a bar with a strong change scores
+    on a phrase start (less on the half and quarter phrase), off the grid it
+    costs a little, and jumping to a new phrase start costs `reset` (in units of
+    the track's strong changes, the 90th percentile), and happens only on a bar
+    that changes (where the new section starts). anchors: bars that are
+    phrase starts (corrections). change: per bar, as bar_w / bars["change"].
+    Measured against Cactus's corrections (tools/phrase_eval.py, 91 tracks): bass
+    in on a phrase start 24 -> 32 of 43, bass out 14 -> 27 of 48 (28 -> 37 within
+    a bar), his phrase starts 9 -> 15 of 20, about one re-phasing per track."""
+    w = np.asarray(change, float)
+    nb = len(w)
+    if nb == 0:
+        return [0]
+    pos = w[w > 0]
+    # a strong change: the 90th percentile, but at least `floor` of the strongest
+    # (a track with few changes: its small ones are noise)
+    w = w / (max(np.percentile(pos, 90), floor * w.max()) if len(pos) else 1.0)
+    # weak changes count for nothing: many of them (a repeating pattern) would
+    # otherwise outweigh the one change where the track really starts
+    w = np.maximum(w - thresh, 0.0)
+    gain = np.full(L, -PHRASE_OFF)
+    gain[0] = 1.0
+    gain[4:L:4] = 0.2
+    if L >= 8:
+        gain[L // 2] = 0.5
+    forced = {int(b) for b in anchors if 0 <= b < nb}
+    neg = -1e18
+    score = gain * w[0]
+    if 0 in forced:
+        score = np.where(np.arange(L) == 0, score, neg)
+    back = np.zeros((nb, L), np.int32)
+    prev_phase = (np.arange(L) - 1) % L
+    for b in range(1, nb):
+        s = score[prev_phase]                     # phase p-1 -> p
+        back[b] = prev_phase
+        best = int(score.argmax())
+        if w[b] >= jump_min and score[best] - reset > s[0]:   # re-phase: a new phrase starts here
+            s = s.copy()
+            s[0] = score[best] - reset
+            back[b, 0] = best
+        score = s + gain * w[b]
+        if b in forced:
+            score = np.where(np.arange(L) == 0, score, neg)
+    p = int(score.argmax())
+    phases = np.zeros(nb, int)
+    for b in range(nb - 1, -1, -1):
+        phases[b] = p
+        p = back[b, p]
+    out = [b for b in range(nb) if phases[b] == 0]
+    if (phases[-1] + 1) % L == 0:
+        out.append(nb)                           # the track ends on a phrase boundary
+    return out
+
+
+def legacy_phrase_anchor(change, offset: int, m: int) -> int | None:
+    """The older phrase correction (phrase_offset_bars, mod the phrase length m then)
+    as one phrase start: the main phrase starts on a bar ≡ offset (mod m); take
+    the strongest change in the first half of the track there."""
+    o = int(offset) % m
+    cand = [b for b in range(o, max(o + 1, len(change) // 2), m) if b < len(change)]
+    return max(cand, key=lambda b: (change[b], -b)) if cand else None
+
+
+def find_markers(bars: dict, phrase_starts, phrase_bars: int, bar_seconds: float,
                  duration: float, no_fade: bool = False, force_fade: int | None = None):
-    """no_fade: a correction says the track has no fade-out. force_fade: a
+    """phrase_starts: the bars where a phrase starts (phrase_grid).
+    no_fade: a correction says the track has no fade-out. force_fade: a
     correction puts the fade-out start on this bar (mix out and bass out follow it)."""
     nb = len(bars["start"])
     bass = bars["bass_db"] - np.percentile(bars["bass_db"], 95)
@@ -353,7 +432,8 @@ def find_markers(bars: dict, phrase_offset: int, phrase_bars: int, bar_seconds: 
         if bass[a_:b_].max() >= BASS_FULL:
             on[a_:b_] = True
 
-    phrase_start = [(i - phrase_offset) % phrase_bars == 0 for i in range(nb)]
+    starts = set(int(b) for b in phrase_starts)
+    phrase_start = [i in starts for i in range(nb)]
 
     def marker(bar):
         if bar is None:
@@ -361,7 +441,7 @@ def find_markers(bars: dict, phrase_offset: int, phrase_bars: int, bar_seconds: 
         bar = int(max(0, min(nb, bar)))
         t = bars["start"][bar] if bar < nb else bars["start"][-1] + bar_seconds
         return {"bar": bar, "time": round(max(0.0, float(t)), 3),
-                "phrase_start": bool((bar - phrase_offset) % phrase_bars == 0)}
+                "phrase_start": bar in starts}
 
     # rhythm: a clear kick, or clear onsets on the beats, compared with the track's normal level.
     # Locally (±16 bars) and globally: a track with a weaker kick in the normal

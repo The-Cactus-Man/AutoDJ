@@ -36,6 +36,9 @@ STEP_BARS = 8
 # before A_STEPS is through, the steps are squeezed to end with the file, so
 # A is never cut off while it is still loud.
 MIN_TAIL_BARS = 8
+# bass out up to this many bars before a phrase start still swaps on it (Cactus's
+# corrected bass outs: 11 of 48 one bar before the phrase start)
+BASS_OUT_SLACK = 1
 MAX_STRETCH = 0.16          # larger tempo distance (after ×2/×½) → cut (16 %, by ear)
 # Overlap before the swap: all of B's intro, at most this many bars (long
 # intros, e.g. deep house, should be mixed in for a long time). At least min_overlap.
@@ -89,24 +92,54 @@ def choose_ratio(master_bpm: float, b_bpm: float) -> tuple[float, float]:
     return best, master_bpm * best / b_bpm - 1.0
 
 
-def _phrase(track: Track) -> tuple[int, int]:
+def phrase_starts(track: Track) -> list[int]:
+    """The track's phrase starts (bars). The grid may re-phase (phrase_starts in
+    the analysis); before the first and after the last start it continues with
+    the phrase length. Older analyses: offset + k * length."""
     a = track.analysis or {}
-    return int(a.get("phrase_bars") or 8), int(a.get("phrase_offset_bars") or 0)
+    L = int(a.get("phrase_bars") or 8)
+    st = a.get("phrase_starts")
+    if not st:
+        o = int(a.get("phrase_offset_bars") or 0)
+        st = [o]
+    return [int(b) for b in st], L
+
+
+def phrase_test(track: Track):
+    """A function bar -> True if a phrase starts there (for drawing)."""
+    st, L = phrase_starts(track)
+    first, last, inside = st[0], st[-1], set(st)
+
+    def test(bar: int) -> bool:
+        if bar < first:
+            return (first - bar) % L == 0
+        if bar > last:
+            return (bar - last) % L == 0
+        return bar in inside
+    return test
 
 
 def next_phrase_bar(track: Track, bar: float) -> int:
-    """First phrase boundary (per the track's phrase length) at or after bar `bar`."""
-    pb, off = _phrase(track)
-    k = math.ceil((bar - off) / pb - 1e-9)
-    return off + k * pb
+    """First phrase start at or after bar `bar`."""
+    st, L = phrase_starts(track)
+    for b in st:
+        if b >= bar - 1e-9:
+            return b
+    last = st[-1]
+    return last + math.ceil((bar - last) / L - 1e-9) * L
 
 
 def prev_phrase_bar(track: Track, bar: float) -> int:
-    """Last phrase boundary at or before bar `bar`; the first one in the
-    track if there is none before it."""
-    pb, off = _phrase(track)
-    b = off + math.floor((bar - off) / pb + 1e-9) * pb
-    return b if b >= 0 else next_phrase_bar(track, 0)
+    """Last phrase start at or before bar `bar`; the first one in the track if
+    there is none before it."""
+    st, L = phrase_starts(track)
+    if bar < st[0] - 1e-9:
+        b = st[0] - math.ceil((st[0] - bar) / L - 1e-9) * L
+        return b if b >= 0 else st[0]
+    k = max(i for i, b in enumerate(st) if b <= bar + 1e-9)
+    if k == len(st) - 1:
+        return st[-1] + math.floor((bar - st[-1]) / L + 1e-9) * L
+    return st[k]
 
 
 def _marker_bar(track: Track, *names, default=None):
@@ -173,9 +206,11 @@ def plan_transition(mx: Mixer, out: str, inn: str, B: Track, now: float | None =
     if mode == "now":
         a_bar = next_phrase_bar(A, a_bar_at(lim + now_min_overlap * mb_per_bbar))
     else:
-        # A's swap: the phrase start at or before its bass out (A's bass is still there)
-        a_bar = prev_phrase_bar(A, _marker_bar(A, "bass_out", "mix_out", default=a_end_bar - 16)
-                                or 0) + extra_bars
+        # A's swap: the phrase start at or before its bass out (A's bass is still
+        # there). A bass out one bar before a phrase start (the bass drops out
+        # for a bar, a fill, or its last bar) swaps on that phrase start.
+        a_out = _marker_bar(A, "bass_out", "mix_out", default=a_end_bar - 16) or 0
+        a_bar = prev_phrase_bar(A, a_out + BASS_OUT_SLACK) + extra_bars
         if extra_bars == 0 and a_end_bar - a_bar < MIN_TAIL_BARS:
             a_bar = max(0, prev_phrase_bar(A, a_end_bar - MIN_TAIL_BARS))
     a_bar = min(a_bar, a_end_bar)

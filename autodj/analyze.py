@@ -21,7 +21,7 @@ import numpy as np
 
 from . import corrections, paths
 
-ANALYSIS_VERSION = 46
+ANALYSIS_VERSION = 47
 ANALYSIS_SR = 22050
 AUDIO_EXT = {".flac", ".mp3", ".ogg", ".oga", ".wav", ".m4a", ".mp4", ".aac", ".aiff", ".aif", ".opus", ".wma"}
 DEFAULT_CACHE = paths.CACHE_DIR
@@ -228,8 +228,8 @@ def analyze_file(path: str, cache: Path = DEFAULT_CACHE, force: bool = False,
         if k % 4 != d:
             d = k % 4
             _, o, L, _, ph_conf, change = stm.downbeat_and_phrase(bf, force_downbeat=d)
-    L = int(corr.get("phrase_bars", L))
-    o = int(corr.get("phrase_offset_bars", o)) % L
+    L_old = L
+    L = int(corr.get("phrase_bars", stm.PHRASE_BARS))
     bars = stm.bars_from_beats(bf, d)
     bars["sync"] = stm.bar_sync(env, ofps, bf.times, bars["beat_index"])
     bar_seconds = 4 * grid.period
@@ -243,8 +243,19 @@ def analyze_file(path: str, cache: Path = DEFAULT_CACHE, force: bool = False,
             return len(starts)
         return int(np.argmin(np.abs(starts - t)))
 
+    # the phrase grid (it may re-phase where the track does), from the change per
+    # bar as stored (the editor recomputes it from bars["change"] the same way)
+    change = [round(float(x), 3) for x in np.asarray(change) / (np.max(change) + 1e-9)] \
+        if len(change) else []
+    anchors = [corr_bar(v) for v in corr.get("phrase_starts", [])]
+    if "phrase_offset_bars" in corr and not anchors:      # an older correction
+        b = stm.legacy_phrase_anchor(change, corr["phrase_offset_bars"],
+                                     int(corr.get("phrase_bars", L_old)))
+        anchors = [b] if b is not None else []
+    p_starts = stm.phrase_grid(change, L, anchors)
+    o = p_starts[0] % L if p_starts else 0
     fade = corr.get("fade_start")
-    mk = stm.find_markers(bars, o, L, bar_seconds, duration,
+    mk = stm.find_markers(bars, p_starts, L, bar_seconds, duration,
                           no_fade=fade == "none",
                           force_fade=corr_bar(fade) if fade not in (None, "none") else None)
     for name in ("mix_in", "bass_in", "bass_out", "mix_out"):
@@ -253,7 +264,7 @@ def analyze_file(path: str, cache: Path = DEFAULT_CACHE, force: bool = False,
             mk["markers"][name] = {
                 "bar": bar,
                 "time": round(float(starts[bar] if bar < len(starts) else starts[-1] + bar_seconds), 3),
-                "phrase_start": bool((bar - o) % L == 0),
+                "phrase_start": bar in p_starts,
                 "manual": True,
             }
 
@@ -274,8 +285,10 @@ def analyze_file(path: str, cache: Path = DEFAULT_CACHE, force: bool = False,
         "first_beat": round(first_beat, 4),
         "downbeat_beat": d,           # bar 0 starts on beat d
         "starts_on_kick_beat": start_beat,
-        "phrase_bars": L,             # phrase length in bars (4, 8 or 16)
-        "phrase_offset_bars": o,      # phrases start at bar o, o+L, o+2L, ...
+        "phrase_bars": L,             # phrase length in bars (8 or 16; 4 if corrected)
+        "phrase_offset_bars": o,      # the first phrase start mod L (the grid may re-phase)
+        "phrase_starts": p_starts,    # the bars where a phrase starts
+        "phrase_anchors": anchors,    # of them, set by corrections
         "grid_confidence": round(grid.confidence, 3),
         "downbeat_confidence": round(db_conf, 3),
         "phrase_confidence": round(ph_conf, 3),
@@ -306,8 +319,7 @@ def analyze_file(path: str, cache: Path = DEFAULT_CACHE, force: bool = False,
             "phrase_start": [bool(x) for x in mk["phrase_start"]],
             "sync": [round(float(x), 2) for x in bars["sync"]],
             # change at each bar start (bass and timbre entries), 0..1
-            "change": [round(float(x), 3) for x in np.asarray(change) / (np.max(change) + 1e-9)]
-            if len(change) else [],
+            "change": change,
         },
         "corrections": corr,
         "analysis_seconds": None,

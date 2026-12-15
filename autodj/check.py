@@ -46,6 +46,7 @@ def _add(buf, sig, at):
 def render_clicks(r: dict, n: int) -> np.ndarray:
     clicks = np.zeros(n, np.float32)
     P = r["beat_period"]; d = r["downbeat_beat"]; o = r["phrase_offset_bars"]
+    phrase_set = set(r.get("phrase_starts") or [])
     tick = _tone(1000, 0.03, amp=0.15)
     tock = _tone(2000, 0.05, amp=0.30)
     phr = _tone(2500, 0.06, amp=0.40)
@@ -60,7 +61,7 @@ def render_clicks(r: dict, n: int) -> np.ndarray:
             break
         if (k - d) % 4 == 0:
             bar = (k - d) // 4
-            if (bar - o) % r["phrase_bars"] == 0:
+            if bar in phrase_set or (not phrase_set and (bar - o) % r["phrase_bars"] == 0):
                 _add(clicks, phr, t); _add(clicks, phr, t + 0.08)
             else:
                 _add(clicks, tock, t)

@@ -583,7 +583,8 @@ class Director:
             w.append("downbeat uncertain")
         if a.get("phase_source") == "onset" and "beat_at" not in corr:
             w.append("beat grid without kicks (breakbeat?)")
-        if a.get("phrase_confidence", 1) < 0.1 and "phrase_offset_bars" not in corr:
+        if a.get("phrase_confidence", 1) < 0.1 and "phrase_offset_bars" not in corr \
+                and "phrase_starts" not in corr:
             w.append("phrases uncertain")
         if not (a.get("markers") or {}).get("bass_in"):
             w.append("no bass in")
